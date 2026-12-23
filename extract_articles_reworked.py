@@ -209,10 +209,10 @@ def is_js_shell(html: str) -> bool:
 FETCH_TIMEOUT: tuple[int, int] = (15, 60)
 
 
-# Relé: HTTP proxy (tinyproxy) na RPi v Alžírsku cez IPsec routerov (FETCH_RELAY_PROXY, napr. http://192.168.1.20:8888).
+# Relé: HTTP proxy (tinyproxy) v Alžírsku dostupná cez VPN (FETCH_RELAY_PROXY, napr. http://proxy.example:8888).
 # Niektoré alžírske weby zo Slovenska nejdú (timeout, 403), z alžírskej IP áno. Domény z FETCH_RELAY_DOMAINS
 # idú rovno cez relé, ostatné len keď priame stiahnutie zlyhá timeoutom, chybou spojenia alebo 403/451.
-RELAY_TIMEOUT: tuple[int, int] = (10, 90)   # spojenie s proxy cez IPsec; čítanie: stratová linka DZ→SK
+RELAY_TIMEOUT: tuple[int, int] = (10, 90)   # spojenie s proxy cez VPN; čítanie: stratová linka DZ→SK
 RELAY_STATUSES = (403, 451)
 
 
@@ -282,7 +282,7 @@ def resolve_and_fetch(url: str, timeout: tuple[int, int] | None = None) -> tuple
         try:
             return _fetch(url, RELAY_TIMEOUT, proxy)
         except requests.ConnectionError as e:
-            # relé nedostupné (IPsec dole, RPi vypnuté) — web niekedy ide aj priamo zo SK
+            # relé nedostupné (VPN dole, zariadenie vypnuté) — web niekedy ide aj priamo zo SK
             log.warning("relé nedostupné (%s: %s) → skúšam priamo: %s", type(e).__name__, e, url)
             return _fetch(url, timeout)
     try:

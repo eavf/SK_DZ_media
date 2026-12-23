@@ -494,8 +494,8 @@ class TestCommercialCheck:
 
 
 class TestRelay:
-    """resolve_and_fetch cez relé (proxy na RPi v Alžírsku)."""
-    PROXY = "http://192.168.1.20:8888"
+    """resolve_and_fetch cez relé (proxy v Alžírsku)."""
+    PROXY = "http://proxy.example:8888"
 
     def _setup(self, monkeypatch, direct, relay, domains=""):
         """direct/relay: status kód alebo výnimka pre priamy pokus a pokus cez proxy."""
@@ -530,7 +530,7 @@ class TestRelay:
 
     def test_relay_domain_proxy_down_tries_direct(self, monkeypatch):
         import requests, extract_articles_reworked as ear
-        calls = self._setup(monkeypatch, direct=200, relay=requests.ConnectTimeout("ipsec dole"), domains="aps.dz")
+        calls = self._setup(monkeypatch, direct=200, relay=requests.ConnectTimeout("vpn dole"), domains="aps.dz")
         assert ear.resolve_and_fetch("https://www.aps.dz/fr/a")[1] == 200
         assert [c[0] for c in calls] == [self.PROXY, None]
 

@@ -1148,7 +1148,7 @@ docker pull eavfeavf/dz-news:latest
 ## Changelog
 
 ### 2026-12-23
-- **README** zosúladené s kódom (roly, denný mail, dopyty Q1/Q2, AI návrh relevancie, API a MCP) a nové snímky aplikácie; doplnený súbor `LICENSE` (MIT).
+- **README** zosúladené s kódom (roly, denný mail, dopyty Q1/Q2, AI návrh relevancie, API a MCP) a nové snímky aplikácie; doplnený súbor `LICENSE` (MIT). Z dokumentácie odstránené interné adresy.
 
 ### 2026-11-22
 - **Zmena hesla** používateľom; admin môže zmenu vynútiť alebo nastaviť dočasné heslo (migrácia `005_user_password_change.sql`).
@@ -1160,18 +1160,15 @@ docker pull eavfeavf/dz-news:latest
 - **AI návrh relevancie k SK–DZ** (`ai_relevance.py`, migrácia `004_ai_relevance.sql`, model NVIDIA nemotron-3-ultra): len návrh v zozname, detaile a filtri, nikdy nemení `relevance`; meranie `eval_ai_relevance.py` — 95 % zhoda mimo mfa.gov.dz. CSV export s textom (`?text=1`), dátové CSV mimo gitu.
 - **Deploy** overí `GIT_COMMIT` bežiacich kontajnerov (server bežal zo starého image); `--restart` stiahne nový image.
 - **Denný mail**: rozpis, prečo sa nové a znovu videné články do mailu nedostali (šport, duplikát, reklama, nečitateľné, irelevantné, bez SK kontextu, nestiahnuté), AI návrh pri každom článku, PDF ako `PDF <doména>` s úryvkom okolo zmienky o Slovensku (rozsypané titulky sa zahodia), jazyk PDF z textu. Denný beh presunutý z 15:00 na **04:30** (`SCHEDULE_TIME`).
-- **MCP pre claude.ai**: kontajner `dz-mcp` (`https://mcp.eavf1621.synology.me/mcp/<MCP_TOKENS>`, DSM reverzný proxy), nástroje `list_articles`, `get_article`, `fetch_article_page` (záloha, keď Claude stránku nestiahne sám; API `/api/articles/<id>/page`), `get_filters`, `zadanie_prehladu` + prompt `prehlad_sk_dz` — prehľad stačí vypýtať krátkou správou („prehľad 14 dní, plyn“), Claude hľadá aj sám na webe. Kópie článkov (rovnaký text pod inou URL, napr. aktualizované verzie na radioalgerie.dz) API zlučuje do poľa `copies` (PDF celých čísel novín sa nezlučujú).
-- **Relé cez Alžírsko**: tinyproxy na Raspberry Pi `192.168.1.20:8888` v alžírskej LAN, dostupné z DS1621 cez existujúci IPsec routerov (router v DZ je za CGNAT, DS1512 sa nepoužíva). `FETCH_RELAY_DOMAINS` (aps.dz, elmoudjahid.dz) idú vždy cez relé, ostatné weby pri timeoute / 403. Overené: aps.dz a elmoudjahid.dz sa stiahnu (#3993, #4011), lexpressiondz.com blokuje aj z DZ. SSH alias `rpi`.
+- **MCP pre claude.ai**: kontajner `dz-mcp` (za reverzným proxy s HTTPS), nástroje `list_articles`, `get_article`, `fetch_article_page` (záloha, keď Claude stránku nestiahne sám; API `/api/articles/<id>/page`), `get_filters`, `zadanie_prehladu` + prompt `prehlad_sk_dz` — prehľad stačí vypýtať krátkou správou („prehľad 14 dní, plyn“), Claude hľadá aj sám na webe. Kópie článkov (rovnaký text pod inou URL, napr. aktualizované verzie na radioalgerie.dz) API zlučuje do poľa `copies` (PDF celých čísel novín sa nezlučujú).
+- **Relé cez Alžírsko**: voliteľná HTTP proxy v Alžírsku dostupná cez VPN (`FETCH_RELAY_PROXY`). `FETCH_RELAY_DOMAINS` (aps.dz, elmoudjahid.dz) idú vždy cez relé, ostatné weby pri timeoute / 403. Overené: aps.dz a elmoudjahid.dz sa stiahnu (#3993, #4011), lexpressiondz.com blokuje aj z DZ.
 
 ### 2026-11-16
-- Analýza relé cez DS1512 (Alžírsko) pre weby blokované zo SK, s logikou ponechanou na DS1621.
-- Reverzný SSH tunel na DS1621 cez internet (`eavf1621.synology.me:22222`) funguje ako spojenie, ale sshd v DSM má vypnuté `AllowTcpForwarding` (úprava len cez príkazový riadok — zamietnuté). VPN medzi DZ a SK občas vypadáva.
-- Návrh na rozhodnutie: **Tailscale** (balík v Centre balíkov, oba NAS) + `tinyproxy` kontajner na DS1512 + `FETCH_RELAY_PROXY` na DS1621; alternatíva vlastný SSH server v kontajneri s otvoreným portom na routeri v SR.
+- Porovnané možnosti relé v Alžírsku pre weby blokované zo SK (riešenie viď 2026-11-21).
 - aps.dz bol 16.11. zo SK dostupný (blokovanie je občasné).
 - **Limit opakovaní extrakcie**: automatické opakovanie (timeout, sieť, 5xx) aj `--retry-blocked` len pre články nie staršie ako 30 dní (`RETRY_MAX_AGE_DAYS`); staršie sa počítajú ako zlyhané a opakujú sa len ručne. Bez migrácie DB. Článok #2506 zmazaný a doména `pmb.cuniv-naama.dz` stlmená ručne v UI.
-- **Deploy cez internet**: `deploy.sh` skúša SSH aliasy `synology` (VPN) a `synology-net` (`eavf1621.synology.me`, rovnaký host key cez `HostKeyAlias`) — pri výpadku VPN ide cez internet.
-- **Deploy odolný voči stratovej linke** (trasa cez Cogent stráca až ~70 % paketov): súbory sa kopírujú cez `rsync --checksum --partial` (len zmenené súbory), každý sieťový krok sa pri chybe spojenia opakuje (8 pokusov, čakanie 10 → 120 s, `DEPLOY_RETRIES`, `DEPLOY_RETRY_DELAY`); SSH keepalive v `~/.ssh/config`.
-- Relé — ďalšie možnosti: WireGuard na routeroch Synology (SRM) nie je k dispozícii (VPN Plus má len IPsec/OpenVPN/L2TP/SSTP/PPTP); žiadny tunel neobíde stratovú trasu. Odporúčaný nový návrh: **skript na DS1512** (Plánovač úloh) — stiahne front URL z DS1621 cez SSH, stránky stiahne `curl`, zbalené pošle späť cez `rsync`; spracovanie ostáva na DS1621. Čaká na rozhodnutie.
+- **Deploy cez internet**: `deploy.sh` skúša viac SSH aliasov v poradí (VPN, potom internet) — pri výpadku VPN ide cez internet.
+- **Deploy odolný voči stratovej linke** (trasa občas stráca väčšinu paketov): súbory sa kopírujú cez `rsync --checksum --partial` (len zmenené súbory), každý sieťový krok sa pri chybe spojenia opakuje (8 pokusov, čakanie 10 → 120 s, `DEPLOY_RETRIES`, `DEPLOY_RETRY_DELAY`); SSH keepalive v `~/.ssh/config`.
 
 ### 2026-11-15
 - **Výpadok vyhľadávania od 12. 10. 2026**: SerpAPI (engine `google`, `tbm=nws`) prestal podporovať `site:` → Q1/Q2 vracali 0 výsledkov, bežal len záložný Q3. Prechod na engine **`google_news`** (okno ako `when:Nd`, `-inurl:` sa odstraňuje, výsledky normalizované na pôvodný formát, filtrovanie podľa `iso_date`). Zameškaný mesiac doplnený jednorazovým hľadaním `--when 35d` (88 nových článkov, napr. slovensko-alžírska dohoda o priemyselnom odpade, blahoželanie slovenského prezidenta).
@@ -1179,8 +1176,8 @@ docker pull eavfeavf/dz-news:latest
 - **Pád ingestu**: odkaz `google.com/goto` s 1 400 znakmi prekročil `url_canonical varchar(1024)` → celý ingest zlyhal. Kanonické URL sa ukladajú skrátené (`fit_canonical()`, hash z celej), každý článok sa zapisuje v savepointe (chybný sa preskočí), `gsessionid` sa odstraňuje z kanonickej URL.
 - **Časové okno** `35` (bez jednotky) sa bralo ako 7 dní → `normalize_when()` (holé číslo = dni, týždne → dni).
 - **Komerčný obsah** sa hľadá len v titulku a snippete — v celom texte označoval politické články (napr. blahoželania) ako `relevance=0`; chybne označené opravené SQL.
-- Overené: z alžírskej IP (`extract_bulk --retry-blocked`) sa aps.dz a elmoudjahid.dz stiahnu, zo Synology v SK nie → návrh dennej úlohy na DS1512 (Plánovač úloh DSM, `docker run --rm … extract_bulk.py --retry-blocked`).
-- Linka DZ → SK má ~5 KB/s (nezávisle od tunela/verejnej IP) — vysvetľuje pomalé kopírovanie konfigurácie pri deployi.
+- Overené: z alžírskej IP (`extract_bulk --retry-blocked`) sa aps.dz a elmoudjahid.dz stiahnu, zo servera v SK nie.
+- Pomalá linka DZ → SK vysvetľuje pomalé kopírovanie konfigurácie pri deployi.
 
 ### 2026-11-08 – 2026-11-09
 - **Nečitateľné PDF** (`PDF_EXTRACTION_EMPTY` = sken, `PDF_LEGACY_ENCODING` = staré arabské fonty QuarkXPress AXt): `extract_bulk` ich soft-deletne s `relevance=0` a poznámkou `auto: PDF bez textu (…)`; ručne hodnotené sa nemenia. OCR (tesseract ara) otestované a zamietnuté — +100 MB image, minúty na PDF, vo vzorkách (univerzitné plagáty, noviny Sawt al-Ahrar / El Aane) žiadna zmienka o Slovensku. 45 starých článkov uzavretých SQL.

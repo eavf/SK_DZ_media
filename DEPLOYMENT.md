@@ -1,6 +1,6 @@
 # Deployment – SK_DZ_media
 
-Aplikácia beží v Docker kontajneri na Synology NAS (192.168.0.202, port 5088).
+Aplikácia beží v Docker kontajneri na Synology NAS (port 5088).
 Image je uložený na Docker Hub: `eavfeavf/dz-news:latest`.
 
 ## Požiadavky
@@ -11,9 +11,9 @@ Image je uložený na Docker Hub: `eavfeavf/dz-news:latest`.
 
 ```
 Host synology
-    HostName 192.168.0.202
-    Port 22222
-    User vovo
+    HostName <adresa-NAS>
+    Port <SSH-port>
+    User <používateľ>
     IdentityFile ~/.ssh/id_rsa
 ```
 
@@ -134,16 +134,16 @@ claude.ai pri vlastnom konektore nevie poslať hlavičku s API kľúčom; bez pl
    `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`
 2. **Deploy** — `./deploy.sh` (plný, kontajner `dz-mcp` pribudne a skontroluje sa aj jeho verzia).
 3. **Reverzný proxy (GUI DSM)** — *Ovládací panel → Prihlasovací portál → Rozšírené → Reverzný proxy → Vytvoriť*:
-   - Zdroj: protokol **HTTPS**, názov hostiteľa **`mcp.eavf1621.synology.me`**, port **443**
+   - Zdroj: protokol **HTTPS**, názov hostiteľa **`mcp.example.com`** (vlastná doména), port **443**
    - Cieľ: protokol **HTTP**, názov hostiteľa **`localhost`**, port **5090**
    - *Vlastná hlavička* netreba. V *Rozšírené nastavenia* zvýš časový limit čítania proxy na **120 s**
      (`fetch_article_page` čaká na pomalé alžírske weby).
 4. **Certifikát** — *Ovládací panel → Zabezpečenie → Certifikát → Nastavenia*: pri položke
-   `mcp.eavf1621.synology.me` vyber certifikát `eavf1621.synology.me` (je na `*.eavf1621.synology.me`).
-   Port 443 je na routeri už presmerovaný na DS1621, DNS `*.eavf1621.synology.me` funguje.
-5. **Kontrola** — `https://mcp.eavf1621.synology.me/health` v prehliadači vráti `ok`.
+   `mcp.example.com` vyber certifikát, ktorý túto doménu pokrýva. Port 443 musí byť dostupný z internetu
+   a DNS záznam musí smerovať na server.
+5. **Kontrola** — `https://mcp.example.com/health` v prehliadači vráti `ok`.
 6. **Claude** — *Nastavenia → Konektory → Pridať vlastný konektor*: názov `DZ News`, adresa
-   `https://mcp.eavf1621.synology.me/mcp/<kľúč>`, OAuth nevypĺňať. Konektor je potom dostupný na webe aj
+   `https://mcp.example.com/mcp/<kľúč>`, OAuth nevypĺňať. Konektor je potom dostupný na webe aj
    v aplikácii Claude (Windows) s tým istým účtom; v chate ho zapneš v ponuke nástrojov.
 
 **Zadanie prehľadu** — server ponúka prompt `prehlad_sk_dz` (v chate *„+“ → DZ News → Prehľad SK–DZ*,
@@ -158,51 +158,42 @@ Claude Code / iní klienti môžu namiesto kľúča v ceste poslať `Authorizati
 `fetch_article_page` sťahuje len URL článkov z DB (nie ľubovoľné adresy) — weby blokujúce Slovensko
 (aps.dz, elmoudjahid.dz) vrátia chybu aj tu.
 
-## Relé cez Alžírsko (RPi cez existujúci IPsec)
+## Relé cez Alžírsko (voliteľné)
 
-aps.dz, elmoudjahid.dz a niektoré ďalšie weby zo Slovenska nejdú (timeout, 403), z Alžírska áno. DS1621 preto
-sťahuje cez HTTP proxy (tinyproxy) na Raspberry Pi v alžírskej LAN. Spojenie ide cez **existujúci site-to-site
-IPsec** medzi routermi — router v SR už smeruje 192.168.1.0/24 do tunela, DS1621 nepotrebuje vlastnú VPN.
-Router v Alžírsku je za CGNAT, VPN server tam preto byť nemôže (a netreba). DS1512 sa nepoužíva.
+aps.dz, elmoudjahid.dz a niektoré ďalšie weby zo Slovenska nejdú (timeout, 403), z Alžírska áno. Server ich preto
+môže sťahovať cez HTTP proxy (tinyproxy) na zariadení v Alžírsku, dostupnom cez VPN.
 
 ```
-dz-app / extract_bulk (DS1621 192.168.0.202) ──IPsec routerov──► RPi 192.168.1.20:8888 (tinyproxy) ──► aps.dz …
+dz-app / extract_bulk (server) ──VPN──► <IP-relé>:8888 (tinyproxy) ──► aps.dz …
 ```
 
-Overené 21.11.2026:
-- DS1621 → RPi: TCP spojenie prejde; prenos 60 KB z RPi na DS1621 za 4,8–5,8 s (~10–12 KB/s).
-- z RPi: aps.dz 200 (1 s), elmoudjahid.dz 200 (11 s), lexpressiondz.com 403 (aj z DZ; cez proxy to skúsi
-  curl_cffi s odtlačkom Chrome — CONNECT tunel odtlačok zachová).
+Overené 21.11.2026 cez proxy: aps.dz 200, elmoudjahid.dz 200, lexpressiondz.com 403 (blokuje aj z DZ; cez proxy to
+skúsi curl_cffi s odtlačkom Chrome — CONNECT tunel odtlačok zachová).
 
-Stav 21.11.2026: tinyproxy 1.11.2 (apt) beží, cez proxy z DS1621: aps.dz 200 (1,3 s), elmoudjahid.dz 200 (4,9 s),
-lexpressiondz.com 403. Správa RPi cez web: Cockpit (`sudo apt install cockpit`, `https://192.168.1.20:9090`).
-
-### 1. Router v Alžírsku (SRM, GUI)
-*Centrum siete → Lokálna sieť → DHCP klienti*: rezervuj pre RPi pevnú adresu `192.168.1.20`.
-
-### 2. RPi (192.168.1.20, `ssh rpi`) — tinyproxy
-1. `sudo apt install tinyproxy`
-2. V `/etc/tinyproxy/tinyproxy.conf`:
+### 1. Zariadenie v Alžírsku — tinyproxy
+1. V routeri mu rezervuj pevnú adresu.
+2. `sudo apt install tinyproxy`
+3. V `/etc/tinyproxy/tinyproxy.conf`:
    ```
    Port 8888                # predvolený port balíka
    Timeout 120
    Allow 127.0.0.1
    Allow ::1
-   Allow 192.168.0.202      # DS1621 — cez IPsec bez prekladu adries (overené v logu)
+   Allow <IP-servera>       # len server s aplikáciou
    ConnectPort 443
    ConnectPort 80
    DisableViaHeader Yes     # a zakomentovať ViaProxyName
    ```
-3. `sudo systemctl restart tinyproxy && sudo systemctl enable tinyproxy`
-4. Port 8888 **nepresmerovávaj** na routeri — proxy nesmie byť dostupná z internetu.
+4. `sudo systemctl restart tinyproxy && sudo systemctl enable tinyproxy`
+5. Port 8888 **nepresmerovávaj** na routeri — proxy nesmie byť dostupná z internetu.
 
-### 3. Zapnutie v aplikácii
-1. Overenie (cez SSH na DS1621, len čítanie):
-   `curl -x http://192.168.1.20:8888 -s -o /dev/null -w "%{http_code}\n" -m 120 https://www.aps.dz/fr`
-2. V lokálnom `.env`: `FETCH_RELAY_PROXY=http://192.168.1.20:8888` (`FETCH_RELAY_DOMAINS=aps.dz,elmoudjahid.dz`) → `./deploy.sh`.
+### 2. Zapnutie v aplikácii
+1. Overenie (cez SSH na serveri, len čítanie):
+   `curl -x http://<IP-relé>:8888 -s -o /dev/null -w "%{http_code}\n" -m 120 https://www.aps.dz/fr`
+2. V lokálnom `.env`: `FETCH_RELAY_PROXY=http://<IP-relé>:8888` (`FETCH_RELAY_DOMAINS=aps.dz,elmoudjahid.dz`) → `./deploy.sh`.
 3. V logu `dznews.extract_bulk.log` sú riadky `relé (doména v FETCH_RELAY_DOMAINS)` a `… → skúšam relé`.
-   Ak relé nie je dostupné (IPsec dole, RPi vypnuté), článok zlyhá ako predtým (`relé zlyhalo` v logu)
-   a skúsi sa pri ďalšom behu. Denný beh je o 04:30 — RPi má vtedy bežať.
+   Ak relé nie je dostupné, domény z `FETCH_RELAY_DOMAINS` sa skúsia priamo; pri ostatných ostane pôvodná chyba
+   (`relé zlyhalo` v logu) a článok sa skúsi pri ďalšom behu. Zariadenie má bežať v čase denného behu (04:30).
 
 ## Manuálny deploy (ak automatický zlyhá)
 
@@ -211,7 +202,7 @@ lexpressiondz.com 403. Správa RPi cez web: Cockpit (`sudo apt install cockpit`,
 docker build -t eavfeavf/dz-news:latest . && docker push eavfeavf/dz-news:latest
 
 # Na Synology – pullni nový image a reštartuj
-ssh -p 22222 vovo@192.168.0.202
+ssh synology
 cd /volume1/docker/dz_news
 sudo docker compose pull
 sudo docker compose up -d
@@ -316,7 +307,7 @@ FLUSH HOSTS;
 
 ### Kontajner beží so starým image
 ```bash
-ssh -p 22222 vovo@192.168.0.202
+ssh synology
 cd /volume1/docker/dz_news
 sudo docker compose down
 sudo docker compose pull

@@ -18,6 +18,12 @@
 
 ![Dashboard](docs/dashboard.png)
 
+![Article list](docs/browse.png)
+
+![Statistics](docs/stats.png)
+
+*The user interface is in Slovak.*
+
 ### Features
 
 - Automated daily news search via **SerpAPI** (Google News)
@@ -27,9 +33,11 @@
 - Arabic → French translation via a **configurable backend** — choose between local [MarianMT](https://huggingface.co/Helsinki-NLP) service, **DeepL API**, **Azure Cognitive Translator**, or an **LLM via build.nvidia.com** via `TRANSLATOR_BACKEND`; `title` + `snippet` translated automatically (pipeline + backfill); `content_text` translated only during fresh extraction or manually via the article detail page
 - Relevance labeling and soft-delete workflow
 - **AI sports filter** — sports news is detected by an LLM (NVIDIA API, build.nvidia.com) and automatically excluded
+- **AI relevance suggestion** — an LLM suggests whether an article concerns Slovakia / Slovak–Algerian relations; it never changes the user's label
 - Export to **Word** and **CSV**
-- Scheduled pipeline with **email notifications** (new/re-seen articles, translation status)
-- **Authentication** — admin/read-only access control (session-based, `users` table in DB)
+- Scheduled pipeline with a daily **email summary** (new and re-seen articles, AI suggestion, reasons why articles were filtered out, SerpAPI errors)
+- **Authentication** — public read-only access plus three roles: `user`, `power`, `admin` (session-based, `users` table in DB)
+- **Read-only API and MCP server** — access to the articles for AI assistants such as Claude (API key required)
 - Dockerized deployment
 
 ### Architecture
@@ -44,9 +52,11 @@ MySQL / MariaDB
     ↓  extract_bulk.py           — fetch URLs, extract text, refine lang_detected, translate AR→FR
     ↓  app.py (Flask)
 Web dashboard                    — browse, label, export
+    ↓  api.py                    — read-only JSON API (/api)
+    ↓  mcp_server.py             — MCP server for AI assistants
 ```
 
-A `scheduler.py` daemon runs the full pipeline daily and sends a detailed email summary (new articles with titles/snippets, re-seen articles, DeepL credit usage).
+A `scheduler.py` daemon runs the full pipeline daily at `SCHEDULE_TIME` (default 04:30) and sends an email summary: new articles with titles, snippets and the AI relevance suggestion, articles without downloaded text that mention Slovakia, re-seen articles, and the number of filtered-out articles by reason. SerpAPI errors are flagged in the subject.
 
 ### Requirements
 
@@ -94,10 +104,16 @@ Key `.env` variables:
 | `FLASK_SECRET_KEY` | Flask session secret |
 | `FLASK_PORT` | Web server port (default: `5088`) |
 | `SMTP_HOST / SMTP_USER / SMTP_PASS / NOTIFY_TO` | Email notifications (optional) |
-| `NVIDIA_API_KEY` | NVIDIA API key for the AI sports filter (optional — filter is disabled without it) |
+| `NVIDIA_API_KEY` | NVIDIA API key for the AI sports filter and the AI relevance suggestion (optional — both are disabled without it) |
 | `NVIDIA_MODEL` | LLM model (default: `nvidia/nemotron-3.5-bolt-e4b`) |
 | `NVIDIA_TRANSLATE_MODEL` | LLM model for `TRANSLATOR_BACKEND=nvidia` (default: `nvidia/nemotron-3-super-120b-a12b`) |
 | `AI_CLASSIFY_ENABLED / AI_CLASSIFY_DELAY` | Turn the AI filter off (`0`) / min. seconds between API calls (default `1.5`) |
+| `AI_RELEVANCE_ENABLED / AI_RELEVANCE_MODEL` | Turn the relevance suggestion off (`0`) / LLM model (default `nvidia/nemotron-3-ultra-550b-a55b`) |
+| `AI_RELEVANCE_SKIP_DOMAINS / AI_RELEVANCE_BATCH` | Domains that are not assessed (default `mfa.gov.dz`) / older articles assessed per run (default `20`) |
+| `SCHEDULE_TIME` | Time of the daily run, `HH:MM` in the `TZ` time zone (default `04:30`) |
+| `API_KEYS` | Comma-separated keys for the read-only API (empty = API disabled) |
+| `MCP_TOKENS / MCP_PORT` | Keys for the remote MCP server (default: `API_KEYS`) / port (default `5090`) |
+| `FETCH_RELAY_PROXY / FETCH_RELAY_DOMAINS` | Optional HTTP proxy for sites that block access from abroad (empty = off) / domains always fetched through it |
 
 Static config files in `config/`:
 
@@ -167,11 +183,11 @@ Each run executes up to three SerpAPI queries:
 
 **How query strings are assembled:**
 
-- **Q1:** `(site:aps.dz OR site:elmoudjahid.com OR …) (Slovaquie OR Slovak OR …) -inurl:recherche -inurl:search -inurl:tag -inurl:tags -inurl:page`
-- **Q2:** `site:.dz (Slovaquie OR Slovak OR …) -inurl:recherche -inurl:search -inurl:tag -inurl:tags -inurl:page`
+- **Q1:** `(site:aps.dz OR site:elmoudjahid.dz OR …) (Slovaquie OR Slovak OR …)`
+- **Q2:** `site:.dz (Slovaquie OR Slovak OR …)`
 - **Q3:** `(Slovaquie OR Slovak OR …) (Algérie OR Algeria OR …)`
 
-Multi-word Algeria terms are automatically quoted (e.g. `"El Mouradia"`). URL filters are omitted from Q3 to maximise recall.
+Multi-word Algeria terms are automatically quoted (e.g. `"El Mouradia"`). Before sending, the script appends the time window (`when:7d`) and removes any `-inurl:` operators, which the `google_news` engine does not support. Unwanted URLs (search, tag and listing pages) are discarded from the results instead.
 
 **Effect of the `gl` parameter on each query:**
 
@@ -202,8 +218,8 @@ The app uses session-based authentication with four access levels:
 |---|---|
 | Unauthenticated | Browse articles, view article detail, stats |
 | `user` | + Run pipeline: search, ingest, extract, translate |
-| `power` | + Label, delete, export, modify article records |
-| `admin` | + Sources management, user management |
+| `power` | + Label, delete and restore, export, paste article text, exclude domains |
+| `admin` | + Edit article records, manage sources, queries, search terms and users, maintenance |
 
 Roles are hierarchical — each level includes everything below it.
 
@@ -215,6 +231,8 @@ python setup_db.py
 
 This script creates the database, all tables, and prompts you to create the first admin account interactively.
 
+The base schema does not include the columns from migrations `004_ai_relevance.sql` (AI relevance suggestion) and `005_user_password_change.sql` (forced password change). On a new installation, run both files as well.
+
 To add more users afterwards:
 
 ```bash
@@ -223,7 +241,7 @@ python create_admin.py --role power    # power user
 python create_admin.py --role user     # regular user
 ```
 
-> **Existing installations:** `migrations/000_init_schema.sql` and the individual migration files (`001_add_users.sql`, `002_user_roles.sql`) remain available for manual use or upgrading older deployments.
+> **Existing installations:** `migrations/000_init_schema.sql` and the migration files `001`–`005` remain available for manual use or upgrading older deployments. Run a migration before deploying the code that needs it.
 
 ### Article date resolution
 
@@ -316,6 +334,31 @@ python classify_existing.py --apply --limit 500   # writes results
 
 The free tier allows ~40 requests/minute; `AI_CLASSIFY_DELAY=1.5` keeps the backfill within that limit. Requires migration `migrations/003_ai_classification.sql` (columns `ai_label`, `ai_checked_at`).
 
+### AI relevance suggestion
+
+After the sports filter, `ai_relevance.py` asks an LLM (NVIDIA API) whether the article concerns Slovakia or Slovak–Algerian relations. It stores the suggestion, a confidence level (0–100) and a short reason.
+
+- It is **only a suggestion**: `relevance` and `deleted_at` never change, the user decides.
+- Each article is assessed once. Only active, unlabeled articles with text are assessed.
+- `mfa.gov.dz` is skipped, because the text extracted there is mostly site navigation.
+- Measured with `eval_ai_relevance.py` in November 2026: 95% agreement with manual labels outside `mfa.gov.dz`.
+
+Requires migration `migrations/004_ai_relevance.sql`; without it the step is skipped. Older articles can be assessed with `python ai_relevance.py --apply --limit N` (dry-run without `--apply`).
+
+### API and MCP server
+
+The read-only API is enabled by setting `API_KEYS`. Send the key as `Authorization: Bearer <key>` or `X-API-Key: <key>`.
+
+| Endpoint | Description |
+|---|---|
+| `GET /api/articles` | Articles for a period (default last 7 days), filters: relevance, topic, language, source |
+| `GET /api/articles/<id>` | Article detail with full text |
+| `GET /api/articles/<id>/page` | Fetches the original page now, stores nothing |
+| `GET /api/meta` | Available filter values |
+| `GET /api/openapi.json` | OpenAPI 3 description (no key required) |
+
+`mcp_server.py` makes the same data available to AI assistants over the Model Context Protocol, either locally (stdio) or remotely (`--http`, container `dz-mcp`). Setup is described in [DEPLOYMENT.md](DEPLOYMENT.md).
+
 ### Database backup and restore
 
 The admin maintenance page (`/admin/maintenance`) provides a browser-based backup and restore interface. It requires `mysqldump` and `mysql` to be available on the server.
@@ -332,11 +375,17 @@ The admin maintenance page (`/admin/maintenance`) provides a browser-based backu
 docker compose up --build
 ```
 
+`docker-compose.yml` defines three containers: `dz-app` (web application), `dz-scheduler` (daily run) and `dz-mcp` (MCP server).
+
 The image is also available on Docker Hub:
 
 ```bash
 docker pull eavfeavf/dz-news:latest
 ```
+
+### License
+
+[MIT](LICENSE). Dependencies have their own licenses; notably, PyMuPDF (PDF extraction) is licensed under the AGPL-3.0.
 
 ---
 
@@ -348,6 +397,10 @@ docker pull eavfeavf/dz-news:latest
 
 ![Dashboard](docs/dashboard.png)
 
+![Zoznam článkov](docs/browse.png)
+
+![Štatistiky](docs/stats.png)
+
 ### Funkcie
 
 - Automatické denné vyhľadávanie cez **SerpAPI** (Google News)
@@ -357,9 +410,11 @@ docker pull eavfeavf/dz-news:latest
 - Preklad arabčiny do francúzštiny cez **konfigurovateľný backend** — výber medzi lokálnou službou [MarianMT](https://huggingface.co/Helsinki-NLP), **DeepL API**, **Azure Cognitive Translator** alebo **LLM cez build.nvidia.com** cez `TRANSLATOR_BACKEND`; `title` + `snippet` sa prekladajú automaticky (pipeline + backfill); `content_text` iba pri čerstvej extrakcii alebo manuálne cez stránku článku
 - Označovanie relevancie a soft-delete workflow
 - **AI filter športu** — športové spravodajstvo rozpozná LLM (NVIDIA API, build.nvidia.com) a automaticky ho vyradí
+- **AI návrh relevancie** — LLM navrhne, či sa článok týka Slovenska alebo slovensko-alžírskych vzťahov; označenie používateľa nikdy nemení
 - Export do **Word** a **CSV**
-- Automatická pipeline s **emailovými notifikáciami** (nové/znovu videné články, stav prekladu)
-- **Autentifikácia** — prístupové práva admin / len čítanie (session-based, tabuľka `users` v DB)
+- Automatická pipeline s denným **e-mailovým súhrnom** (nové a znovu videné články, AI návrh, dôvody vyradenia článkov, chyby SerpAPI)
+- **Autentifikácia** — verejné čítanie a tri roly: `user`, `power`, `admin` (session-based, tabuľka `users` v DB)
+- **API len na čítanie a MCP server** — prístup k článkom pre AI asistentov, napríklad Claude (vyžaduje API kľúč)
 - Dockerizované nasadenie
 
 ### Architektúra
@@ -374,9 +429,11 @@ MySQL / MariaDB
     ↓  extract_bulk.py           — stiahnutie URL, extrakcia textu, upresnenie lang_detected, preklad AR→FR
     ↓  app.py (Flask)
 Webový dashboard                 — prehľad, označovanie, export
+    ↓  api.py                    — JSON API len na čítanie (/api)
+    ↓  mcp_server.py             — MCP server pre AI asistentov
 ```
 
-`scheduler.py` spúšťa celú pipeline denne a posiela podrobný emailový súhrn (nové/znovu videné články s titulmi a snippetmi, stav prekladu, využitie DeepL kreditov).
+`scheduler.py` spúšťa celú pipeline denne o `SCHEDULE_TIME` (predvolene 04:30) a posiela e-mailový súhrn: nové články s titulkom, snippetom a AI návrhom relevancie, články bez stiahnutého textu, ktoré spomínajú Slovensko, znovu videné články a počty vyradených článkov podľa dôvodu. Na chyby SerpAPI upozorní v predmete.
 
 ### Požiadavky
 
@@ -424,10 +481,26 @@ Kľúčové premenné v `.env`:
 | `FLASK_SECRET_KEY` | Secret pre Flask session |
 | `FLASK_PORT` | Port webservera (default: `5088`) |
 | `SMTP_HOST / SMTP_USER / SMTP_PASS / NOTIFY_TO` | Emailové notifikácie (voliteľné) |
-| `NVIDIA_API_KEY` | NVIDIA API kľúč pre AI filter športu (voliteľné — bez neho je filter vypnutý) |
+| `NVIDIA_API_KEY` | NVIDIA API kľúč pre AI filter športu a AI návrh relevancie (voliteľné — bez neho sú vypnuté) |
 | `NVIDIA_MODEL` | LLM model (default: `nvidia/nemotron-3.5-bolt-e4b`) |
 | `NVIDIA_TRANSLATE_MODEL` | LLM model pre `TRANSLATOR_BACKEND=nvidia` (default: `nvidia/nemotron-3-super-120b-a12b`) |
 | `AI_CLASSIFY_ENABLED / AI_CLASSIFY_DELAY` | Vypnutie AI filtra (`0`) / min. sekúnd medzi volaniami API (default `1.5`) |
+| `AI_RELEVANCE_ENABLED / AI_RELEVANCE_MODEL` | Vypnutie návrhu relevancie (`0`) / LLM model (default `nvidia/nemotron-3-ultra-550b-a55b`) |
+| `AI_RELEVANCE_SKIP_DOMAINS / AI_RELEVANCE_BATCH` | Domény bez posudzovania (default `mfa.gov.dz`) / počet starších článkov posúdených za beh (default `20`) |
+| `SCHEDULE_TIME` | Čas denného behu, `HH:MM` v časovom pásme `TZ` (default `04:30`) |
+| `API_KEYS` | Kľúče pre API len na čítanie, oddelené čiarkou (prázdne = API vypnuté) |
+| `MCP_TOKENS / MCP_PORT` | Kľúče vzdialeného MCP servera (default: `API_KEYS`) / port (default `5090`) |
+| `FETCH_RELAY_PROXY / FETCH_RELAY_DOMAINS` | Voliteľná HTTP proxy pre weby, ktoré blokujú prístup zo zahraničia (prázdne = vypnuté) / domény sťahované vždy cez ňu |
+
+Statické konfiguračné súbory v `config/`:
+
+| Súbor | Účel |
+|---|---|
+| `sources.json` | Preferované alžírske spravodajské domény |
+| `ranking.json` | Skóre kvality domén |
+| `topics.json` | Kľúčové slová (FR / EN / AR) na určenie témy |
+| `search_terms.json` | Vyhľadávacie termíny pre SerpAPI |
+| `url_cleanup.json` | Parametre odstraňované z URL pred deduplikáciou |
 
 ### Použitie
 
@@ -487,11 +560,11 @@ Každý beh vykonáva až tri SerpAPI dopyty:
 
 **Skladba query reťazcov:**
 
-- **Q1:** `(site:aps.dz OR site:elmoudjahid.com OR …) (Slovaquie OR Slovak OR …) -inurl:recherche -inurl:search -inurl:tag -inurl:tags -inurl:page`
-- **Q2:** `site:.dz (Slovaquie OR Slovak OR …) -inurl:recherche -inurl:search -inurl:tag -inurl:tags -inurl:page`
+- **Q1:** `(site:aps.dz OR site:elmoudjahid.dz OR …) (Slovaquie OR Slovak OR …)`
+- **Q2:** `site:.dz (Slovaquie OR Slovak OR …)`
 - **Q3:** `(Slovaquie OR Slovak OR …) (Algérie OR Algeria OR …)`
 
-Viacslovné alžírske termíny sa automaticky dávajú do úvodzoviek (napr. `"El Mouradia"`). URL filtre sa v Q3 vynechávajú, aby sa maximalizoval záber.
+Viacslovné alžírske termíny sa automaticky dávajú do úvodzoviek (napr. `"El Mouradia"`). Pred odoslaním skript pridá časové okno (`when:7d`) a odstráni operátory `-inurl:`, ktoré engine `google_news` nepodporuje. Nežiaduce URL (stránky vyhľadávania, tagov a výpisov) sa namiesto toho vyradia z výsledkov.
 
 **Vplyv parametra `gl` na jednotlivé dopyty:**
 
@@ -522,8 +595,8 @@ Aplikácia používa session-based autentifikáciu so štyrmi úrovňami prístu
 |---|---|
 | Neprihlásený | Prehliadanie článkov, detail článku, štatistiky |
 | `user` | + Spúšťanie pipeline: search, ingest, extrakcia, preklad |
-| `power` | + Označovanie, mazanie, export, úprava záznamov článkov |
-| `admin` | + Správa zdrojov, správa používateľov |
+| `power` | + Označovanie, mazanie a obnova, export, vloženie textu článku, vylúčenie domén |
+| `admin` | + Úprava záznamov článkov, správa zdrojov, dopytov, vyhľadávacích termínov a používateľov, údržba |
 
 Roly sú hierarchické — každá úroveň zahŕňa všetko z nižších úrovní.
 
@@ -535,6 +608,8 @@ python setup_db.py
 
 Skript vytvorí databázu, všetky tabuľky a interaktívne vytvorí prvého admin používateľa.
 
+Základná schéma neobsahuje stĺpce z migrácií `004_ai_relevance.sql` (AI návrh relevancie) a `005_user_password_change.sql` (vynútená zmena hesla). Pri novej inštalácii spustite aj tieto dva súbory.
+
 Pre pridanie ďalších používateľov:
 
 ```bash
@@ -543,7 +618,7 @@ python create_admin.py --role power    # power user
 python create_admin.py --role user     # bežný používateľ
 ```
 
-> **Existujúce inštalácie:** `migrations/000_init_schema.sql` a jednotlivé migrácie (`001_add_users.sql`, `002_user_roles.sql`) sú naďalej k dispozícii pre manuálne použitie alebo upgrade starších nasadení.
+> **Existujúce inštalácie:** `migrations/000_init_schema.sql` a migrácie `001`–`005` sú naďalej k dispozícii na manuálne použitie alebo upgrade starších nasadení. Migráciu spustite pred nasadením kódu, ktorý ju potrebuje.
 
 ### Určovanie dátumu článku
 
@@ -636,6 +711,31 @@ python classify_existing.py --apply --limit 500   # zapíše výsledky
 
 Free tier povoľuje ~40 požiadaviek/minútu; `AI_CLASSIFY_DELAY=1.5` drží spätnú klasifikáciu v limite. Vyžaduje migráciu `migrations/003_ai_classification.sql` (stĺpce `ai_label`, `ai_checked_at`).
 
+### AI návrh relevancie
+
+Po filtri športu sa `ai_relevance.py` opýta LLM (NVIDIA API), či sa článok týka Slovenska alebo slovensko-alžírskych vzťahov. Uloží návrh, mieru istoty (0–100) a krátke zdôvodnenie.
+
+- Je to **len návrh**: `relevance` ani `deleted_at` sa nikdy nemenia, rozhoduje používateľ.
+- Každý článok sa posudzuje raz. Posudzujú sa len aktívne, neoznačené články s textom.
+- `mfa.gov.dz` sa preskakuje, lebo extrahovaný text je tam väčšinou menu webu.
+- Meranie cez `eval_ai_relevance.py` v novembri 2026: 95 % zhoda s ručným označením mimo `mfa.gov.dz`.
+
+Vyžaduje migráciu `migrations/004_ai_relevance.sql`; bez nej sa krok preskočí. Staršie články posúdi `python ai_relevance.py --apply --limit N` (bez `--apply` len skúšobný beh).
+
+### API a MCP server
+
+API len na čítanie sa zapne nastavením `API_KEYS`. Kľúč sa posiela ako `Authorization: Bearer <kľúč>` alebo `X-API-Key: <kľúč>`.
+
+| Endpoint | Popis |
+|---|---|
+| `GET /api/articles` | Články za obdobie (default posledných 7 dní), filtre: relevancia, téma, jazyk, zdroj |
+| `GET /api/articles/<id>` | Detail článku s plným textom |
+| `GET /api/articles/<id>/page` | Stiahne pôvodnú stránku teraz, nič neukladá |
+| `GET /api/meta` | Dostupné hodnoty filtrov |
+| `GET /api/openapi.json` | Popis OpenAPI 3 (bez kľúča) |
+
+`mcp_server.py` sprístupní tie isté dáta AI asistentom cez Model Context Protocol, lokálne (stdio) alebo vzdialene (`--http`, kontajner `dz-mcp`). Nastavenie opisuje [DEPLOYMENT.md](DEPLOYMENT.md).
+
 ### Záloha a obnova databázy
 
 Stránka správy (`/admin/maintenance`) poskytuje zálohu a obnovu priamo z prehliadača. Vyžaduje prítomnosť `mysqldump` a `mysql` na serveri.
@@ -652,11 +752,17 @@ Stránka správy (`/admin/maintenance`) poskytuje zálohu a obnovu priamo z preh
 docker compose up --build
 ```
 
+`docker-compose.yml` definuje tri kontajnery: `dz-app` (webová aplikácia), `dz-scheduler` (denný beh) a `dz-mcp` (MCP server).
+
 Image je dostupný aj na Docker Hub:
 
 ```bash
 docker pull eavfeavf/dz-news:latest
 ```
+
+### Licencia
+
+[MIT](LICENSE). Závislosti majú vlastné licencie; PyMuPDF (extrakcia PDF) je pod licenciou AGPL-3.0.
 
 ---
 
@@ -668,6 +774,12 @@ docker pull eavfeavf/dz-news:latest
 
 ![Tableau de bord](docs/dashboard.png)
 
+![Liste des articles](docs/browse.png)
+
+![Statistiques](docs/stats.png)
+
+*L'interface utilisateur est en slovaque.*
+
 ### Fonctionnalités
 
 - Recherche automatique quotidienne via **SerpAPI** (Google Actualités)
@@ -677,9 +789,11 @@ docker pull eavfeavf/dz-news:latest
 - Traduction arabe → français via un **backend configurable** — choix entre service local [MarianMT](https://huggingface.co/Helsinki-NLP), **API DeepL**, **Azure Cognitive Translator** ou un **LLM via build.nvidia.com** via `TRANSLATOR_BACKEND` ; `title` + `snippet` traduits automatiquement (pipeline + remplissage) ; `content_text` uniquement lors d'une extraction fraîche ou manuellement via la page de détail
 - Étiquetage de pertinence et workflow de suppression douce
 - **Filtre IA du sport** — l'actualité sportive est détectée par un LLM (API NVIDIA, build.nvidia.com) et exclue automatiquement
+- **Suggestion de pertinence par IA** — un LLM suggère si un article concerne la Slovaquie ou les relations slovaco-algériennes ; il ne modifie jamais l'étiquette de l'utilisateur
 - Export en **Word** et **CSV**
-- Pipeline planifié avec **notifications e-mail détaillées** (articles nouveaux/revus, état de traduction)
-- **Authentification** — contrôle d'accès admin / lecture seule (session Flask, table `users` en base)
+- Pipeline planifié avec un **résumé quotidien par e-mail** (articles nouveaux et revus, suggestion de l'IA, motifs d'exclusion des articles, erreurs SerpAPI)
+- **Authentification** — lecture publique et trois rôles : `user`, `power`, `admin` (session Flask, table `users` en base)
+- **API en lecture seule et serveur MCP** — accès aux articles pour les assistants IA comme Claude (clé API requise)
 - Déploiement dockerisé
 
 ### Architecture
@@ -694,9 +808,11 @@ MySQL / MariaDB
     ↓  extract_bulk.py           — récupération des URL, extraction, affinage lang_detected, traduction AR→FR
     ↓  app.py (Flask)
 Tableau de bord web              — navigation, étiquetage, export
+    ↓  api.py                    — API JSON en lecture seule (/api)
+    ↓  mcp_server.py             — serveur MCP pour assistants IA
 ```
 
-Le démon `scheduler.py` exécute le pipeline quotidiennement et envoie un e-mail détaillé (articles nouveaux/revus avec titres et extraits, état des traductions, utilisation des crédits DeepL).
+Le démon `scheduler.py` exécute le pipeline chaque jour à `SCHEDULE_TIME` (04:30 par défaut) et envoie un résumé par e-mail : nouveaux articles avec titre, extrait et suggestion de pertinence de l'IA, articles sans texte téléchargé qui mentionnent la Slovaquie, articles revus et nombre d'articles exclus par motif. Les erreurs SerpAPI sont signalées dans l'objet.
 
 ### Prérequis
 
@@ -744,10 +860,26 @@ Variables clés dans `.env` :
 | `FLASK_SECRET_KEY` | Secret de session Flask |
 | `FLASK_PORT` | Port du serveur web (défaut : `5088`) |
 | `SMTP_HOST / SMTP_USER / SMTP_PASS / NOTIFY_TO` | Notifications e-mail (optionnel) |
-| `NVIDIA_API_KEY` | Clé API NVIDIA pour le filtre IA du sport (optionnel — filtre désactivé sans clé) |
+| `NVIDIA_API_KEY` | Clé API NVIDIA pour le filtre IA du sport et la suggestion de pertinence (optionnel — désactivés sans elle) |
 | `NVIDIA_MODEL` | Modèle LLM (par défaut : `nvidia/nemotron-3.5-bolt-e4b`) |
 | `NVIDIA_TRANSLATE_MODEL` | Modèle LLM pour `TRANSLATOR_BACKEND=nvidia` (par défaut : `nvidia/nemotron-3-super-120b-a12b`) |
 | `AI_CLASSIFY_ENABLED / AI_CLASSIFY_DELAY` | Désactiver le filtre IA (`0`) / secondes min. entre appels API (par défaut `1.5`) |
+| `AI_RELEVANCE_ENABLED / AI_RELEVANCE_MODEL` | Désactiver la suggestion de pertinence (`0`) / modèle LLM (par défaut `nvidia/nemotron-3-ultra-550b-a55b`) |
+| `AI_RELEVANCE_SKIP_DOMAINS / AI_RELEVANCE_BATCH` | Domaines non évalués (par défaut `mfa.gov.dz`) / anciens articles évalués par exécution (par défaut `20`) |
+| `SCHEDULE_TIME` | Heure de l'exécution quotidienne, `HH:MM` dans le fuseau `TZ` (par défaut `04:30`) |
+| `API_KEYS` | Clés de l'API en lecture seule, séparées par des virgules (vide = API désactivée) |
+| `MCP_TOKENS / MCP_PORT` | Clés du serveur MCP distant (par défaut : `API_KEYS`) / port (par défaut `5090`) |
+| `FETCH_RELAY_PROXY / FETCH_RELAY_DOMAINS` | Proxy HTTP optionnel pour les sites qui bloquent l'accès depuis l'étranger (vide = désactivé) / domaines toujours téléchargés par ce proxy |
+
+Fichiers de configuration statiques dans `config/` :
+
+| Fichier | Rôle |
+|---|---|
+| `sources.json` | Domaines d'actualité algériens préférés |
+| `ranking.json` | Scores de qualité par domaine |
+| `topics.json` | Mots-clés (FR / EN / AR) pour la détection des thèmes |
+| `search_terms.json` | Termes de recherche SerpAPI |
+| `url_cleanup.json` | Paramètres retirés des URL avant la déduplication |
 
 ### Utilisation
 
@@ -807,11 +939,11 @@ Chaque exécution lance jusqu'à trois requêtes SerpAPI :
 
 **Composition des chaînes de requête :**
 
-- **Q1 :** `(site:aps.dz OR site:elmoudjahid.com OR …) (Slovaquie OR Slovak OR …) -inurl:recherche -inurl:search -inurl:tag -inurl:tags -inurl:page`
-- **Q2 :** `site:.dz (Slovaquie OR Slovak OR …) -inurl:recherche -inurl:search -inurl:tag -inurl:tags -inurl:page`
+- **Q1 :** `(site:aps.dz OR site:elmoudjahid.dz OR …) (Slovaquie OR Slovak OR …)`
+- **Q2 :** `site:.dz (Slovaquie OR Slovak OR …)`
 - **Q3 :** `(Slovaquie OR Slovak OR …) (Algérie OR Algeria OR …)`
 
-Les termes algériens composés de plusieurs mots sont automatiquement mis entre guillemets (ex. `"El Mouradia"`). Les filtres d'URL sont omis de Q3 pour maximiser le rappel.
+Les termes algériens composés de plusieurs mots sont automatiquement mis entre guillemets (ex. `"El Mouradia"`). Avant l'envoi, le script ajoute la fenêtre temporelle (`when:7d`) et retire les opérateurs `-inurl:`, que le moteur `google_news` ne prend pas en charge. Les URL indésirables (pages de recherche, de tags et de listes) sont écartées des résultats.
 
 **Effet du paramètre `gl` sur chaque requête :**
 
@@ -842,8 +974,8 @@ L'application utilise une authentification par session avec quatre niveaux d'acc
 |---|---|
 | Non connecté | Navigation des articles, détail article, statistiques |
 | `user` | + Exécuter le pipeline : recherche, ingestion, extraction, traduction |
-| `power` | + Étiquetage, suppression, export, modification des enregistrements |
-| `admin` | + Gestion des sources, gestion des utilisateurs |
+| `power` | + Étiquetage, suppression et restauration, export, saisie du texte d'un article, exclusion de domaines |
+| `admin` | + Modification des enregistrements, gestion des sources, des requêtes, des termes de recherche et des utilisateurs, maintenance |
 
 Les rôles sont hiérarchiques — chaque niveau inclut tout ce qui est en dessous.
 
@@ -855,6 +987,8 @@ python setup_db.py
 
 Ce script crée la base de données, toutes les tables et vous invite à créer le premier compte administrateur de manière interactive.
 
+Le schéma de base ne contient pas les colonnes des migrations `004_ai_relevance.sql` (suggestion de pertinence par IA) et `005_user_password_change.sql` (changement de mot de passe imposé). Pour une nouvelle installation, exécutez aussi ces deux fichiers.
+
 Pour ajouter d'autres utilisateurs ensuite :
 
 ```bash
@@ -863,7 +997,7 @@ python create_admin.py --role power    # power user
 python create_admin.py --role user     # utilisateur standard
 ```
 
-> **Installations existantes :** `migrations/000_init_schema.sql` et les fichiers de migration individuels (`001_add_users.sql`, `002_user_roles.sql`) restent disponibles pour une utilisation manuelle ou la mise à niveau d'anciens déploiements.
+> **Installations existantes :** `migrations/000_init_schema.sql` et les migrations `001`–`005` restent disponibles pour une utilisation manuelle ou la mise à niveau d'anciens déploiements. Exécutez une migration avant de déployer le code qui en a besoin.
 
 ### Résolution de la date des articles
 
@@ -956,6 +1090,31 @@ python classify_existing.py --apply --limit 500   # enregistre les résultats
 
 L'offre gratuite autorise ~40 requêtes/minute ; `AI_CLASSIFY_DELAY=1.5` maintient la classification rétroactive sous cette limite. Nécessite la migration `migrations/003_ai_classification.sql` (colonnes `ai_label`, `ai_checked_at`).
 
+### Suggestion de pertinence par IA
+
+Après le filtre du sport, `ai_relevance.py` demande à un LLM (API NVIDIA) si l'article concerne la Slovaquie ou les relations slovaco-algériennes. Il enregistre la suggestion, un degré de confiance (0–100) et une courte justification.
+
+- Ce n'est **qu'une suggestion** : `relevance` et `deleted_at` ne changent jamais, l'utilisateur décide.
+- Chaque article est évalué une seule fois. Seuls les articles actifs, non étiquetés et dotés d'un texte sont évalués.
+- `mfa.gov.dz` est ignoré, car le texte extrait y est surtout le menu du site.
+- Mesure avec `eval_ai_relevance.py` en novembre 2026 : 95 % de concordance avec l'étiquetage manuel hors `mfa.gov.dz`.
+
+Nécessite la migration `migrations/004_ai_relevance.sql` ; sans elle, l'étape est ignorée. Les anciens articles peuvent être évalués avec `python ai_relevance.py --apply --limit N` (simulation sans `--apply`).
+
+### API et serveur MCP
+
+L'API en lecture seule est activée par `API_KEYS`. La clé est envoyée sous la forme `Authorization: Bearer <clé>` ou `X-API-Key: <clé>`.
+
+| Point d'accès | Description |
+|---|---|
+| `GET /api/articles` | Articles d'une période (7 derniers jours par défaut), filtres : pertinence, thème, langue, source |
+| `GET /api/articles/<id>` | Détail de l'article avec le texte intégral |
+| `GET /api/articles/<id>/page` | Télécharge la page d'origine maintenant, n'enregistre rien |
+| `GET /api/meta` | Valeurs de filtre disponibles |
+| `GET /api/openapi.json` | Description OpenAPI 3 (sans clé) |
+
+`mcp_server.py` met les mêmes données à la disposition des assistants IA via le Model Context Protocol, en local (stdio) ou à distance (`--http`, conteneur `dz-mcp`). La configuration est décrite dans [DEPLOYMENT.md](DEPLOYMENT.md).
+
 ### Sauvegarde et restauration de la base de données
 
 La page de maintenance (`/admin/maintenance`) offre une interface de sauvegarde et de restauration directement depuis le navigateur. Elle nécessite la présence de `mysqldump` et `mysql` sur le serveur.
@@ -972,15 +1131,28 @@ La page de maintenance (`/admin/maintenance`) offre une interface de sauvegarde 
 docker compose up --build
 ```
 
+`docker-compose.yml` définit trois conteneurs : `dz-app` (application web), `dz-scheduler` (exécution quotidienne) et `dz-mcp` (serveur MCP).
+
 L'image est également disponible sur Docker Hub :
 
 ```bash
 docker pull eavfeavf/dz-news:latest
 ```
 
+### Licence
+
+[MIT](LICENSE). Les dépendances ont leurs propres licences ; PyMuPDF (extraction PDF) est sous licence AGPL-3.0.
+
 ---
 
 ## Changelog
+
+### 2026-12-23
+- **README** zosúladené s kódom (roly, denný mail, dopyty Q1/Q2, AI návrh relevancie, API a MCP) a nové snímky aplikácie; doplnený súbor `LICENSE` (MIT).
+
+### 2026-11-22
+- **Zmena hesla** používateľom; admin môže zmenu vynútiť alebo nastaviť dočasné heslo (migrácia `005_user_password_change.sql`).
+- **Relé nedostupné**: domény z `FETCH_RELAY_DOMAINS` sa skúsia stiahnuť priamo; timeout spojenia s proxy 10 s.
 
 ### 2026-11-18 – 2026-11-21
 - **SerpAPI retry**: dočasná chyba („try again later“) sa pri vyhľadávaní 2× zopakuje po 60 s.

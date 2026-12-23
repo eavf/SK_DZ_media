@@ -97,7 +97,7 @@ Key `.env` variables:
 | `SERPAPI_KEY` | SerpAPI key for Google News search |
 | `DB_HOST / DB_PORT / DB_NAME / DB_USER / DB_PASS` | MySQL connection |
 | `TRANSLATOR_BACKEND` | Translation backend: `local` (default), `deepl`, `azure`, or `nvidia` |
-| `TRANSLATOR_URL` | URL of the local MarianMT service (default: `https://translate.eavf1621.synology.me`) |
+| `TRANSLATOR_URL` | URL of the local MarianMT service (required when `TRANSLATOR_BACKEND=local`) |
 | `DEEPL_API_KEY` | DeepL API key (required when `TRANSLATOR_BACKEND=deepl`) |
 | `AZURE_TRANSLATOR_KEY` | Azure Cognitive Translator key (required when `TRANSLATOR_BACKEND=azure`) |
 | `AZURE_TRANSLATOR_REGION` | Azure region (default: `westeurope`) |
@@ -474,7 +474,7 @@ Kľúčové premenné v `.env`:
 | `SERPAPI_KEY` | Kľúč SerpAPI pre Google News |
 | `DB_HOST / DB_PORT / DB_NAME / DB_USER / DB_PASS` | MySQL pripojenie |
 | `TRANSLATOR_BACKEND` | Prekladový backend: `local` (default), `deepl`, `azure` alebo `nvidia` |
-| `TRANSLATOR_URL` | URL lokálnej MarianMT služby (default: `https://translate.eavf1621.synology.me`) |
+| `TRANSLATOR_URL` | URL lokálnej MarianMT služby (vyžadované pri `TRANSLATOR_BACKEND=local`) |
 | `DEEPL_API_KEY` | Kľúč DeepL (vyžadované pri `TRANSLATOR_BACKEND=deepl`) |
 | `AZURE_TRANSLATOR_KEY` | Kľúč Azure Cognitive Translator (vyžadované pri `TRANSLATOR_BACKEND=azure`) |
 | `AZURE_TRANSLATOR_REGION` | Azure región (default: `westeurope`) |
@@ -853,7 +853,7 @@ Variables clés dans `.env` :
 | `SERPAPI_KEY` | Clé SerpAPI pour Google Actualités |
 | `DB_HOST / DB_PORT / DB_NAME / DB_USER / DB_PASS` | Connexion MySQL |
 | `TRANSLATOR_BACKEND` | Backend de traduction : `local` (défaut), `deepl`, `azure` ou `nvidia` |
-| `TRANSLATOR_URL` | URL du service local MarianMT (défaut : `https://translate.eavf1621.synology.me`) |
+| `TRANSLATOR_URL` | URL du service local MarianMT (requis si `TRANSLATOR_BACKEND=local`) |
 | `DEEPL_API_KEY` | Clé DeepL (requis si `TRANSLATOR_BACKEND=deepl`) |
 | `AZURE_TRANSLATOR_KEY` | Clé Azure Cognitive Translator (requis si `TRANSLATOR_BACKEND=azure`) |
 | `AZURE_TRANSLATOR_REGION` | Région Azure (défaut : `westeurope`) |
@@ -1149,6 +1149,7 @@ docker pull eavfeavf/dz-news:latest
 
 ### 2026-12-23
 - **README** zosúladené s kódom (roly, denný mail, dopyty Q1/Q2, AI návrh relevancie, API a MCP) a nové snímky aplikácie; doplnený súbor `LICENSE` (MIT). Z dokumentácie odstránené interné adresy.
+- **`TRANSLATOR_URL`** už nemá predvolenú hodnotu: pri `TRANSLATOR_BACKEND=local` musí byť v `.env`, inak preklad skončí jasnou chybou.
 
 ### 2026-11-22
 - **Zmena hesla** používateľom; admin môže zmenu vynútiť alebo nastaviť dočasné heslo (migrácia `005_user_password_change.sql`).

@@ -2379,7 +2379,7 @@ def maintenance_page():
     from fix_serp_dates import fix_relative_dates
     from config.config import get_db_engine
     from translate import (
-        TRANSLATOR_URL, TRANSLATOR_BACKEND,
+        translator_url, TRANSLATOR_BACKEND,
         get_deepl_usage, get_local_status,
         get_translator_backend_with_source,
     )
@@ -2389,7 +2389,7 @@ def maintenance_page():
     tr_info: dict = {"backend": tr_backend, "source": tr_source, "env_backend": TRANSLATOR_BACKEND}
     if tr_backend == "local":
         tr_info["local"] = get_local_status()
-        tr_info["url"] = TRANSLATOR_URL
+        tr_info["url"] = translator_url() or "(TRANSLATOR_URL nie je nastavený)"
     elif tr_backend == "azure":
         tr_info["azure_region"] = os.getenv("AZURE_TRANSLATOR_REGION", "westeurope")
     elif tr_backend == "nvidia":

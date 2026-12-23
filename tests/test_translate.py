@@ -89,3 +89,27 @@ class TestNvidiaBackend:
         monkeypatch.setenv("NVIDIA_API_KEY", "")
         with pytest.raises(ValueError):
             translate_ar_fr(["نص"])
+
+
+class TestLocalBackend:
+    """TRANSLATOR_URL sa číta z .env až pri použití, bez predvolenej adresy v kóde."""
+
+    def test_missing_url_raises(self, monkeypatch, mocker):
+        monkeypatch.delenv("TRANSLATOR_URL", raising=False)
+        post = mocker.patch("translate.requests.post")
+        with pytest.raises(ValueError, match="TRANSLATOR_URL"):
+            translate._local_translate(["نص"], "ar", "fr")
+        post.assert_not_called()
+
+    def test_url_from_env(self, monkeypatch, mocker):
+        monkeypatch.setenv("TRANSLATOR_URL", "https://translator.example.com/")
+        post = mocker.patch("translate.requests.post")
+        post.return_value.json.return_value = {"translated_text": "texte"}
+        assert translate._local_translate(["نص"], "ar", "fr") == ["texte"]
+        assert post.call_args.args[0] == "https://translator.example.com/translate"
+
+    def test_status_without_url(self, monkeypatch, mocker):
+        monkeypatch.delenv("TRANSLATOR_URL", raising=False)
+        get = mocker.patch("translate.requests.get")
+        assert translate.get_local_status() is None
+        get.assert_not_called()

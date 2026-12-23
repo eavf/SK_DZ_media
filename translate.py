@@ -23,7 +23,6 @@ import requests
 
 logger = logging.getLogger("translate")
 
-TRANSLATOR_URL = os.getenv("TRANSLATOR_URL", "https://translate.eavf1621.synology.me").rstrip("/")
 TRANSLATOR_BACKEND = os.getenv("TRANSLATOR_BACKEND", "local").strip().lower()
 
 _BACKEND_FILE = Path(__file__).parent / "config" / "translator_backend"
@@ -63,11 +62,19 @@ _AZURE_ENDPOINT = "https://api.cognitive.microsofttranslator.com/translate"
 
 # ── Lokálny translator ─────────────────────────────────────────────────────────
 
+def translator_url() -> str:
+    """Adresa lokálnej služby z .env (TRANSLATOR_URL); prázdna = nenastavená."""
+    return os.getenv("TRANSLATOR_URL", "").strip().rstrip("/")
+
+
 def _local_translate(texts: list[str], source_lang: str, target_lang: str) -> list[str]:
+    url = translator_url()
+    if not url:
+        raise ValueError("TRANSLATOR_BACKEND=local ale TRANSLATOR_URL nie je nastavený")
     results = []
     for t in texts:
         resp = requests.post(
-            f"{TRANSLATOR_URL}/translate",
+            f"{url}/translate",
             json={"text": t, "source_lang": source_lang, "target_lang": target_lang},
             timeout=120,
         )
@@ -238,14 +245,17 @@ def get_azure_usage() -> dict | None:
 
 def get_local_status() -> dict | None:
     """Vráti {'status': 'ok', 'supported_pairs': [...]} alebo None pri chybe."""
+    url = translator_url()
+    if not url:
+        return None
     try:
-        resp = requests.get(f"{TRANSLATOR_URL}/", timeout=5)
+        resp = requests.get(f"{url}/", timeout=5)
         resp.raise_for_status()
         data = resp.json()
         return {
             "status": "ok",
             "supported_pairs": data.get("supported_pairs", []),
-            "url": TRANSLATOR_URL,
+            "url": url,
         }
     except Exception:
         return None
@@ -282,5 +292,5 @@ def translate_ar_fr(texts: list[str], api_key: str = "") -> list[str]:
         logger.debug("Prekladám cez NVIDIA (%s): %d textov", nvidia_translate_model(), len(texts))
         return _nvidia_translate(texts, "ar", "fr")
 
-    logger.debug("Prekladám cez lokálny service (%s): %d textov", TRANSLATOR_URL, len(texts))
+    logger.debug("Prekladám cez lokálny service (%s): %d textov", translator_url(), len(texts))
     return _local_translate(texts, "ar", "fr")

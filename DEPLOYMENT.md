@@ -210,24 +210,38 @@ sudo docker compose up -d
 
 ## Prvé spustenie – vytvorenie databázy
 
+Spusti ako root (admin) databázy z koreňa repozitára. Rovnaké súbory sa dajú vložiť aj v phpMyAdmin → SQL.
+
 ```bash
-# Uprav heslo pre dz_app (nahraď CHANGE_ME)
-# Potom spusti ako root / admin user:
-mariadb -u root -p < Archive/setup_db.sql
+mariadb -u root -p < migrations/000_init_schema.sql                      # databáza dz_news a tabuľky (vrátane 001–003)
+mariadb -u root -p dz_news < migrations/004_ai_relevance.sql             # AI návrh relevancie
+mariadb -u root -p dz_news < migrations/005_user_password_change.sql     # vynútená zmena hesla
 ```
 
-Skript vytvorí:
-- databázu `dz_news` (utf8mb4)
-- tabuľky `articles`, `sources`, `runs`, `run_articles` s indexmi a FK
-- usera `dz_app` s privilégiami `SELECT/INSERT/UPDATE/DELETE` + `RELOAD` (pre `FLUSH HOSTS`)
+Potom vytvor používateľa pre aplikáciu (nahraď `CHANGE_ME` vlastným heslom):
 
-> Skript je idempotentný (`CREATE IF NOT EXISTS`) — dá sa spustiť opakovane bez poškodenia dát.
+```sql
+CREATE USER IF NOT EXISTS 'dz_app'@'%' IDENTIFIED BY 'CHANGE_ME';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `dz_news`.* TO 'dz_app'@'%';
+GRANT RELOAD ON *.* TO 'dz_app'@'%';   -- pre FLUSH HOSTS v entrypoint.sh
+FLUSH PRIVILEGES;
+```
 
-Potom nastav prihlasovacie údaje v `.env` na Synology:
+Prihlasovacie údaje nastav v `.env`:
 ```
 DB_USER=dz_app
 DB_PASS=<heslo ktoré si nastavil>
 ```
+
+Prvý admin účet vytvor po nasadení v kontajneri:
+
+```bash
+sudo /usr/local/bin/docker exec -it dz-app python create_admin.py
+```
+
+> Na vývojovom počítači stačí `python setup_db.py` (README) — založí databázu z `000_init_schema.sql` a admin účet.
+> Používa účet z `.env`, ktorý preto musí mať právo vytvárať databázy a tabuľky; `dz_app` nevytvorí
+> a migrácie 004 a 005 treba spustiť zvlášť.
 
 ---
 

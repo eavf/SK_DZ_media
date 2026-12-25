@@ -36,6 +36,36 @@ def find_bad_word(text: str | None, words: Iterable[str] | None) -> str | None:
 _AR_CHAR_RE = re.compile(r"[؀-ۿ]")
 _LETTER_RE = re.compile(r"[^\W\d_]")
 
+# Tamazight (berberčina): langdetect ju nepozná a hádže 'et'/'id', v arabskom písme 'ar' (12/2026, aps.dz/tamazight-*).
+# Prekladače ju nevedia (Azure ju nemá, LLM si preklad vymýšľa), preto sa neprekladá.
+TAMAZIGHT = "ber"
+_TAMAZIGHT_URL_RE = re.compile(r"//[^/]+/tamazight(?:-[a-z]+)?/", re.IGNORECASE)
+_TIFINAGH_RE = re.compile(r"[\u2D30-\u2D7F]")
+_TAMAZIGHT_LATIN_RE = re.compile(r"[ɣɛḍṭẓṛḥǧ]", re.IGNORECASE)
+
+
+def is_tamazight(text: str | None, url: str | None = None, sample_chars: int = 3000) -> bool:
+    """Tamazight podľa sekcie webu v URL, písma tifinagh alebo podielu písmen ɣ, ɛ, ḍ, ṭ… v latinke.
+
+    Aspoň jedno ɣ/ɛ je nutné: ḥ, ṭ, ḍ sú aj v prepise arabských mien. V článkoch v tamazight tvoria tieto
+    písmená 3,5–4,7 % textu, v ostatných článkoch v DB sa nevyskytujú.
+    """
+    if url and _TAMAZIGHT_URL_RE.search(url):
+        return True
+    sample = (text or "")[:sample_chars]
+    letters = len(_LETTER_RE.findall(sample))
+    if letters < 10:
+        return False
+    if len(_TIFINAGH_RE.findall(sample)) / letters > 0.3:
+        return True
+    marks = _TAMAZIGHT_LATIN_RE.findall(sample)
+    return any(c in "ɣƔɛƐ" for c in marks) and len(marks) >= 2 and len(marks) / letters > 0.015
+
+
+def needs_fr_translation(language: str | None, lang_detected: str | None) -> bool:
+    """Prekladá sa len arabčina; tamazight zistený z textu alebo URL má prednosť pred jazykom z vyhľadávania."""
+    return lang_detected != TAMAZIGHT and (language or lang_detected) == "ar"
+
 
 def detect_language(text: str | None, sample_chars: int = 3000) -> str | None:
     """Jazyk textu ('ar', 'fr', 'en'…) alebo None, ak sa nedá určiť.
@@ -47,6 +77,8 @@ def detect_language(text: str | None, sample_chars: int = 3000) -> str | None:
     letters = _LETTER_RE.findall(sample)
     if len(letters) < 10:
         return None
+    if is_tamazight(sample):
+        return TAMAZIGHT
     if sum(1 for c in letters if _AR_CHAR_RE.match(c)) / len(letters) > 0.3:
         return "ar"
     try:

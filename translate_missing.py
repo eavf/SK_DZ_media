@@ -32,6 +32,7 @@ def fetch_missing(conn, limit: int) -> list[dict]:
           AND content_text IS NOT NULL
           AND content_text_fr IS NULL
           AND COALESCE(language, lang_detected) = 'ar'
+          AND COALESCE(lang_detected, '') <> 'ber'
           AND COALESCE(relevance, 1) <> 0
         ORDER BY id DESC
         LIMIT :limit

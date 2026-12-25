@@ -25,6 +25,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from config.config import get_db_engine, require, init_context, get_settings
 import config.config as _config_mod
 import countries
+from text_filters import TAMAZIGHT
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 load_dotenv()
@@ -1514,6 +1515,7 @@ def article_detail(article_id: int):
     return render_template(
         "article.html",
         r=r,
+        is_tamazight=TAMAZIGHT in (r.get("language"), r.get("lang_detected")),
         with_countries=with_countries,
         article_countries=article_countries,
         country_names=countries.names(),
@@ -1653,12 +1655,16 @@ def article_translate(article_id: int):
     engine = get_db_engine()
     with engine.begin() as conn:
         row = conn.execute(
-            text("SELECT content_text, snippet, title, content_text_fr, snippet_fr, title_fr FROM articles WHERE id = :id"),
+            text("SELECT content_text, snippet, title, content_text_fr, snippet_fr, title_fr, language, lang_detected"
+                 " FROM articles WHERE id = :id"),
             {"id": article_id}
         ).fetchone()
 
     if not row or not row[0]:
         flash("Článok nemá extrahovaný text — preklad nie je možný.", "warn")
+        return redirect(url_for("article_detail", article_id=article_id))
+    if TAMAZIGHT in (row[6], row[7]):
+        flash("Článok je v tamazight (berberčina) — preklad pre tento jazyk nie je dostupný.", "warn")
         return redirect(url_for("article_detail", article_id=article_id))
 
     api_key = settings.deepl_api_key

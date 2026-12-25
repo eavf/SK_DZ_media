@@ -28,7 +28,7 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 import logging
 
 from config.config import get_settings
-from text_filters import detect_language, find_bad_word
+from text_filters import TAMAZIGHT, detect_language, find_bad_word, is_tamazight
 
 s = get_settings()
 log = logging.getLogger("extract_articles")
@@ -646,7 +646,7 @@ def extract_candidate(item: CandidateArticle) -> ExtractionResult:
         result.content_hash = sha256_hex(text_out)
         result.extracted_chars = len(text_out)
         result.published_at_real = published_real
-        result.lang_detected = lang
+        result.lang_detected = TAMAZIGHT if is_tamazight(text_out, final_url) else lang
         result.matched_topics = matched_topics
         result.matched_keywords = matched_keywords
         return result

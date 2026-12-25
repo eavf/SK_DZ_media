@@ -40,6 +40,7 @@ from sqlalchemy import text
 
 from extract_articles_reworked import CandidateArticle, choose_published, extract_candidate, find_bad_path_marker
 from config.config import get_db_engine, init_cli, init_context
+from text_filters import needs_fr_translation
 from translate import translate_ar_fr
 from classify_ai import ClassificationStopped, classify_and_mark, classify_pending
 from ai_relevance import ai_relevance_batch, assess_and_save, assess_pending
@@ -136,8 +137,7 @@ def translate_after_extraction(article_id: int, result, row: dict) -> bool:
     Vracia False ak je vyčerpaný kredit prekladača (DeepL 456) — ďalšie preklady v behu nemajú zmysel.
     """
     api_key = s.deepl_api_key
-    lang = row.get("language") or result.lang_detected
-    if lang != "ar":
+    if not needs_fr_translation(row.get("language"), result.lang_detected):
         return True
 
     texts, keys = [], []
@@ -336,6 +336,7 @@ def translate_missing_titles(limit: int, dry_run: bool) -> int:
             SELECT id, title, snippet, title_fr, snippet_fr
             FROM articles
             WHERE (lang_detected = 'ar' OR language = 'ar')
+              AND 'ber' NOT IN (COALESCE(lang_detected, ''), COALESCE(language, ''))
               AND title_fr IS NULL
               AND deleted_at IS NULL
             ORDER BY id

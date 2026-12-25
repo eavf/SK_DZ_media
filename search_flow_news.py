@@ -11,7 +11,7 @@ from collections import Counter
 
 import logging
 from config.config import init_context, init_cli, require
-from text_filters import find_bad_word
+from text_filters import TAMAZIGHT, find_bad_word, is_tamazight
 from search_mfa_gov import scrape_mfa
 import countries
 
@@ -466,6 +466,9 @@ def _enrich_language(items: list[dict]) -> None:
         if item.get("language"):
             continue
         text = f"{item.get('title', '')} {item.get('snippet', '')}".strip()
+        if is_tamazight(text, item.get("link")):
+            item["language"] = TAMAZIGHT
+            continue
         if not text or len(text) < 10:
             continue
         try:

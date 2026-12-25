@@ -18,6 +18,7 @@ from sqlalchemy import text
 # extract_articles_reworked konfiguruje root logging pri importe
 from extract_articles_reworked import CandidateArticle, choose_published, extract_candidate, search_date_from_text
 from config.config import get_db_engine, init_context
+from text_filters import needs_fr_translation
 from translate import translate_ar_fr
 from classify_ai import classify_and_mark
 from ai_relevance import assess_and_save
@@ -169,8 +170,7 @@ def main() -> int:
 def _translate_if_arabic(article_id: int, result, row: dict) -> None:
     """Preloží content_text (a title/snippet ak chýbajú) pre arabský článok."""
     api_key = s.deepl_api_key  # potrebný len pre backend deepl; ostatné backendy si kľúč čítajú samy
-    lang = row.get("language") or result.lang_detected
-    if lang != "ar":
+    if not needs_fr_translation(row.get("language"), result.lang_detected):
         return
 
     texts, keys = [], []

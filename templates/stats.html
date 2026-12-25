@@ -24,11 +24,14 @@
   }
   .bar-group {
     display:flex; flex-direction:column; align-items:center;
-    flex:1; min-width:8px; max-width:28px;
+    flex:1 1 0; min-width:8px;
   }
   .bars {
-    position:relative; width:100%; height:130px;
+    position:relative; width:100%; max-width:64px; height:130px;
+    border-bottom:1px solid var(--line);
   }
+  a.bars { display:block; }
+  a.bars:hover, a.bars:focus-visible { background:rgba(255,255,255,.07); }
   .bar {
     position:absolute; bottom:0; left:0; right:0;
     border-radius:2px 2px 0 0;
@@ -116,17 +119,24 @@
       {% else %}<span class="pill" style="vertical-align:middle">per deň</span>{% endif %}
     </h2>
     <div class="small" style="margin-bottom:10px">
-      Všetky články kde title, snippet alebo obsah obsahuje SK termíny.
+      Všetky články kde title, snippet alebo obsah obsahuje SK termíny. Kliknutím na stĺpec sa zobrazia jeho články.
     </div>
     {% if sk_timeline %}
       <div class="chart-outer">
         <div class="bar-chart">
           {% for d in sk_timeline %}
             <div class="bar-group">
-              <div class="bars" title="{{ d.day }}: SK={{ d.sk_count }}, SK+rel={{ d.sk_rel }}">
+              {% set tip = ("týždeň od " if group_by_week else "") ~ d.day ~ ": SK=" ~ d.sk_count ~ ", SK+rel=" ~ d.sk_rel %}
+              {% if d.sk_count %}
+              {# rovnaké podmienky ako graf: SK kontext, bez zmazaných, aj skryté domény #}
+              <a class="bars" title="{{ tip }} – zobraziť články" aria-label="{{ tip }} – zobraziť články"
+                 href="/browse?days=0&extraction=all&sk=1&rel=all&del=0&av=1&c={{ country }}&pub_from={{ d.day }}&pub_to={{ d.last_day }}">
                 <div class="bar bar-sk"  style="height:{{ d.sk_pct  }}%"></div>
                 <div class="bar bar-rel" style="height:{{ d.rel_pct }}%"></div>
-              </div>
+              </a>
+              {% else %}
+              <div class="bars" title="{{ tip }}"></div>
+              {% endif %}
               <div class="bar-label {% if not d.show_label %}hidden{% endif %}">{{ d.label }}</div>
             </div>
           {% endfor %}

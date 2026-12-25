@@ -53,13 +53,17 @@
   {% if del_mode == 'ai' %}<span class="pill warn">vyradené AI (šport)</span>{% elif include_deleted %}<span class="pill warn">+ zmazané</span>{% endif %}
   {% if ai_filter %}<span class="pill {% if ai_filter == '1' %}ok{% elif ai_filter == '0' %}warn{% endif %}" title="Filter AI návrh">{% if ai_filter == '1' %}AI: relevantné{% elif ai_filter == '0' %}AI: nerelevantné{% else %}AI: neposúdené{% endif %}</span>{% endif %}
   {% if include_avoided %}<span class="pill warn">+ skryté</span>{% endif %}
+  {% if pub_from or pub_to %}
+    <span class="pill info" title="Filter dátumu publikácie">publikované: {% if pub_from == pub_to %}{{ pub_from }}{% else %}{{ pub_from or '…' }} – {{ pub_to or '…' }}{% endif %}</span>
+    <a class="pill pill-btn" href="/browse?days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}{% if ai_filter %}&ai={{ ai_filter }}{% endif %}{% if run %}&run={{ run }}&rstate={{ rstate or '' }}{% endif %}{% if state %}&state={{ state }}{% endif %}" title="Zrušiť filter dátumu publikácie">× dátum</a>
+  {% endif %}
   {% if state %}
     <span class="pill info">{{ state_label }}</span>
-    <a class="pill pill-btn" href="/browse?days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}{% if ai_filter %}&ai={{ ai_filter }}{% endif %}{% if run %}&run={{ run }}&rstate={{ rstate or '' }}{% endif %}" title="Zrušiť filter stavu extrakcie">× {{ state_label }}</a>
+    <a class="pill pill-btn" href="/browse?days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}{% if pub_from %}&pub_from={{ pub_from }}{% endif %}{% if pub_to %}&pub_to={{ pub_to }}{% endif %}{% if ai_filter %}&ai={{ ai_filter }}{% endif %}{% if run %}&run={{ run }}&rstate={{ rstate or '' }}{% endif %}" title="Zrušiť filter stavu extrakcie">× {{ state_label }}</a>
   {% endif %}
   {% if run %}
     <span class="pill info" title="Články z runu {{ run }}">run: {{ run }}{% if rstate_label %} · {{ rstate_label }}{% endif %}</span>
-    <a class="pill pill-btn" href="/browse?days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}{% if ai_filter %}&ai={{ ai_filter }}{% endif %}" title="Zrušiť filter runu">× run</a>
+    <a class="pill pill-btn" href="/browse?days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}{% if pub_from %}&pub_from={{ pub_from }}{% endif %}{% if pub_to %}&pub_to={{ pub_to }}{% endif %}{% if ai_filter %}&ai={{ ai_filter }}{% endif %}" title="Zrušiť filter runu">× run</a>
     <a class="pill pill-btn" href="/process" title="Späť na zoznam runov">Process</a>
   {% endif %}
 {% endblock %}
@@ -81,6 +85,12 @@
           <div class="filter-item">
             <label for="f-days">Počet dní (0 = všetky)</label>
             <input id="f-days" type="text" name="days" value="{{ days }}" style="max-width:90px">
+          </div>
+
+          <div class="filter-item">
+            <label for="f-pub-from">Publikované od – do</label>
+            <input id="f-pub-from" type="date" name="pub_from" value="{{ pub_from or '' }}">
+            <input type="date" name="pub_to" value="{{ pub_to or '' }}" aria-label="Publikované do">
           </div>
 
           <div class="filter-item">
@@ -188,8 +198,8 @@
 
         <div class="hr" style="width:100%;margin:12px 0 8px"></div>
 
-        <a class="pill pill-btn" href="/export/csv?c={{ country }}&days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}{% if ai_filter %}&ai={{ ai_filter }}{% endif %}{% if run %}&run={{ run }}&rstate={{ rstate or '' }}{% endif %}{% if state %}&state={{ state }}{% endif %}">Export CSV</a>
-        <a class="pill pill-btn" href="/export/word?c={{ country }}&days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}{% if ai_filter %}&ai={{ ai_filter }}{% endif %}{% if run %}&run={{ run }}&rstate={{ rstate or '' }}{% endif %}{% if state %}&state={{ state }}{% endif %}">Export Word</a>
+        <a class="pill pill-btn" href="/export/csv?c={{ country }}&days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}{% if pub_from %}&pub_from={{ pub_from }}{% endif %}{% if pub_to %}&pub_to={{ pub_to }}{% endif %}{% if ai_filter %}&ai={{ ai_filter }}{% endif %}{% if run %}&run={{ run }}&rstate={{ rstate or '' }}{% endif %}{% if state %}&state={{ state }}{% endif %}">Export CSV</a>
+        <a class="pill pill-btn" href="/export/word?c={{ country }}&days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}{% if pub_from %}&pub_from={{ pub_from }}{% endif %}{% if pub_to %}&pub_to={{ pub_to }}{% endif %}{% if ai_filter %}&ai={{ ai_filter }}{% endif %}{% if run %}&run={{ run }}&rstate={{ rstate or '' }}{% endif %}{% if state %}&state={{ state }}{% endif %}">Export Word</a>
       </div>
     </div>
   </div>
@@ -205,6 +215,8 @@
   <input type="hidden" name="del" value="{{ del_mode }}">
   <input type="hidden" name="av" value="{{ 1 if include_avoided else 0 }}">
   {% if ai_filter %}<input type="hidden" name="ai" value="{{ ai_filter }}">{% endif %}
+  {% if pub_from %}<input type="hidden" name="pub_from" value="{{ pub_from }}">{% endif %}
+  {% if pub_to %}<input type="hidden" name="pub_to" value="{{ pub_to }}">{% endif %}
   {% if not run %}<input type="hidden" name="c" value="{{ country }}">{% endif %}
   {% if run %}<input type="hidden" name="run" value="{{ run }}"><input type="hidden" name="rstate" value="{{ rstate or '' }}">{% endif %}
   {% if state %}<input type="hidden" name="state" value="{{ state }}">{% endif %}
@@ -368,7 +380,8 @@
         [["relevance", d.rel], ["days", d.days], ["extraction", d.extraction],
          ["sk", d.sk], ["rel", d.relfilter], ["del", d.del], ["av", d.av],
          ["run", {{ (run or "") | tojson }}], ["rstate", {{ (rstate or "") | tojson }}],
-         ["state", {{ (state or "") | tojson }}], ["ai", {{ (ai_filter or "") | tojson }}], ["c", {{ ("" if run else country) | tojson }}]
+         ["state", {{ (state or "") | tojson }}], ["ai", {{ (ai_filter or "") | tojson }}],
+         ["pub_from", {{ (pub_from or "") | string | tojson }}], ["pub_to", {{ (pub_to or "") | string | tojson }}], ["c", {{ ("" if run else country) | tojson }}]
         ].forEach(function([name, value]){
           const i = document.createElement("input");
           i.type = "hidden"; i.name = name; i.value = value;

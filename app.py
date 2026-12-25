@@ -6,7 +6,7 @@ import io
 import csv
 import threading
 import uuid
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import subprocess
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
@@ -416,9 +416,24 @@ def parse_run_filter(run: str | None, rstate: str | None) -> tuple[str | None, s
     return run, rstate
 
 
+# Deň publikácie: published_at_real, inak ISO text z vyhľadávania (graf na /stats aj filter v /browse)
+PUB_DATE_SQL = "COALESCE(DATE(a.published_at_real), DATE(STR_TO_DATE(a.published_at_text, '%Y-%m-%d')))"
+
+
+def selected_pub_range() -> tuple[date | None, date | None]:
+    """Obdobie publikácie z parametrov pub_from/pub_to (YYYY-MM-DD, vrátane); neplatný dátum sa ignoruje."""
+    def parse(name: str) -> date | None:
+        try:
+            return date.fromisoformat((request.args.get(name) or "").strip())
+        except ValueError:
+            return None
+    return parse("pub_from"), parse("pub_to")
+
+
 def build_filters(days: int, extraction: str, only_slovak: bool, relevance: str, include_deleted: bool, include_avoided: bool,
                   only_ai_sport: bool = False, run: str | None = None, run_state: str | None = None,
-                  extract_state: str | None = None, ai_relevance: str | None = None, country: str | None = None):
+                  extract_state: str | None = None, ai_relevance: str | None = None, country: str | None = None,
+                  pub_from: date | None = None, pub_to: date | None = None):
     """
     Zostaví WHERE klauzulu pre browse/export.
 
@@ -432,6 +447,7 @@ def build_filters(days: int, extraction: str, only_slovak: bool, relevance: str,
     extract_state:   pending | failed — ako „Čaká na extrakciu“ / „Neúspešná extrakcia“ na úvodnej stránke
     ai_relevance:    '1' | '0' | 'none' — AI návrh relevancie (ai_relevance.py); None = bez filtra
     country:         kód krajiny | 'none' nezaradené | 'all' / None = bez filtra (countries.py)
+    pub_from/pub_to: deň publikácie od/do vrátane (preklik zo stĺpca grafu na /stats)
 
     Tlačítká na browse.html:
       Reset        — days=0, extraction=all, rel=1_or_null, del=0, av=0  (default pri /browse)
@@ -473,6 +489,13 @@ def build_filters(days: int, extraction: str, only_slovak: bool, relevance: str,
         where.append(country_cond)
         params.update(country_params)
 
+    if pub_from:
+        where.append(f"{PUB_DATE_SQL} >= :pub_from")
+        params["pub_from"] = pub_from
+    if pub_to:
+        where.append(f"{PUB_DATE_SQL} <= :pub_to")
+        params["pub_to"] = pub_to
+
     if extraction == "unextracted":
         where.append("a.content_text IS NULL")
     elif extraction == "ok":
@@ -510,7 +533,7 @@ def browse_q_from_request():
     Vytiahne len browse filtre (days/extraction/sk/rel/del/av/run/rstate/c) z requestu.
     Funguje pre GET aj POST, lebo request.values = args + form.
     """
-    allowed = {"days", "extraction", "sk", "rel", "del", "av", "run", "rstate", "state", "ai", "c"}
+    allowed = {"days", "extraction", "sk", "rel", "del", "av", "run", "rstate", "state", "ai", "c", "pub_from", "pub_to"}
     q = request.values.to_dict(flat=True)
     return {k: v for k, v in q.items() if k in allowed}
 
@@ -648,9 +671,11 @@ def browse():
     country = "all" if run or not with_countries else selected_country()
     g.country_active = country
     ai_filter = selected_ai_filter(ai_ready)
+    pub_from, pub_to = selected_pub_range()
 
     where_sql, params = build_filters(days, extraction, only_slovak, relevance, include_deleted, include_avoided, only_ai_sport,
-                                      run=run, run_state=rstate, extract_state=state, ai_relevance=ai_filter, country=country)
+                                      run=run, run_state=rstate, extract_state=state, ai_relevance=ai_filter, country=country,
+                                      pub_from=pub_from, pub_to=pub_to)
 
     limit = 300 if days > 0 or extraction == "all" else 100
     sql = f"""
@@ -725,6 +750,8 @@ def browse():
         state_label=EXTRACT_STATE_LABELS.get(state),
         ai_ready=ai_ready,
         ai_filter=ai_filter,
+        pub_from=pub_from,
+        pub_to=pub_to,
         country=country,
         with_countries=with_countries,
         row_countries=row_countries,
@@ -830,6 +857,36 @@ def bulk_exclude_domains():
     return redirect(url_for("browse", **browse_q_from_request()))
 
 
+def build_sk_timeline(rows, start: date, end: date, by_week: bool) -> list[dict]:
+    """
+    Stĺpce grafu na /stats: jeden za každý deň (týždeň od pondelka) obdobia, aj keď v ňom nie sú články,
+    aby os zodpovedala skutočnému času. rows: day, sk_count, sk_rel; pri týždňoch je day aj start pondelok.
+    """
+    step = timedelta(days=7 if by_week else 1)
+    counts = {r["day"]: (int(r["sk_count"]), int(r["sk_rel"])) for r in rows}
+    if not counts:
+        return []
+    end = max(end, *counts)      # článok môže mať dátum v budúcnosti
+    max_sk = max(sk for sk, _ in counts.values())
+    n_bars = (end - start) // step + 1
+    label_every = 1 if n_bars <= 31 else (4 if by_week else 7)
+    out = []
+    for i in range(n_bars):
+        day = start + i * step
+        sk, rel = counts.get(day, (0, 0))
+        out.append({
+            "day": day.isoformat(),
+            "last_day": (day + step - timedelta(days=1)).isoformat(),
+            "label": day.isoformat()[5:],
+            "show_label": i % label_every == 0,
+            "sk_count": sk,
+            "sk_rel": rel,
+            "sk_pct": round(sk / max_sk * 100),
+            "rel_pct": round(rel / max_sk * 100),
+        })
+    return out
+
+
 @app.get("/stats")
 def stats():
     domain = (request.args.get("domain") or "").strip().lower()
@@ -897,52 +954,35 @@ def stats():
         )
     sk_condition = "(" + " OR ".join(sk_likes) + ")" if sk_likes else "1=0"
 
-    chart_cutoff = cutoff if days > 0 else datetime.now() - timedelta(days=365)
+    # graf: celé dni, najviac rok dozadu; pri týždňoch od pondelka, aby bol aj prvý týždeň celý
+    today = date.today()
+    chart_start = today - timedelta(days=min(days, 365) if days > 0 else 365)
     group_by_week = days == 0 or days > 90
 
-    # Dátum publikácie: published_at_real, fallback na published_at_text (ISO)
-    pub_date = "COALESCE(DATE(a.published_at_real), DATE(STR_TO_DATE(a.published_at_text, '%Y-%m-%d')))"
-
     if group_by_week:
-        date_expr = f"YEARWEEK({pub_date}, 1)"
-        date_label_expr = f"MIN({pub_date})"
+        chart_start -= timedelta(days=chart_start.weekday())
+        date_expr = f"DATE_SUB({PUB_DATE_SQL}, INTERVAL WEEKDAY({PUB_DATE_SQL}) DAY)"
     else:
-        date_expr = pub_date
-        date_label_expr = pub_date
+        date_expr = PUB_DATE_SQL
 
-    tl_params = {**sk_params, "chart_cutoff": chart_cutoff, **c_params}
+    tl_params = {**sk_params, "chart_start": chart_start, **c_params}
 
     with engine.begin() as conn:
         tl_rows = conn.execute(text(f"""
             SELECT
-                {date_label_expr} AS day,
+                {date_expr} AS day,
                 COUNT(*) AS sk_count,
                 SUM(CASE WHEN a.relevance = 1 THEN 1 ELSE 0 END) AS sk_rel
             FROM articles a
             JOIN sources s ON s.id = a.source_id
             WHERE {sk_condition}{c_sql}
               AND a.deleted_at IS NULL
-              AND COALESCE(a.published_at_real, STR_TO_DATE(a.published_at_text, '%Y-%m-%d')) >= :chart_cutoff
+              AND {PUB_DATE_SQL} >= :chart_start
             GROUP BY {date_expr}
             ORDER BY day
         """), tl_params).mappings().all()
 
-    max_sk = max((int(r["sk_count"]) for r in tl_rows), default=1)
-    sk_timeline = []
-    for i, r in enumerate(tl_rows):
-        day_str = str(r["day"])
-        sk_count = int(r["sk_count"])
-        sk_rel = int(r["sk_rel"])
-        show_label = (group_by_week or len(tl_rows) <= 31 or i % 7 == 0)
-        sk_timeline.append({
-            "day": day_str,
-            "label": day_str[5:] if len(day_str) >= 7 else day_str,
-            "show_label": show_label,
-            "sk_count": sk_count,
-            "sk_rel": sk_rel,
-            "sk_pct": round(sk_count / max_sk * 100),
-            "rel_pct": round(sk_rel / max_sk * 100),
-        })
+    sk_timeline = build_sk_timeline(tl_rows, chart_start, today, group_by_week)
 
     # 1) TOP 10 (vždy, bez domain filtra)
     with engine.begin() as conn:
@@ -1052,6 +1092,7 @@ def stats():
         error_dist=error_dist,
         sk_timeline=sk_timeline,
         group_by_week=group_by_week,
+        country=selected_country(),
     )
 
 
@@ -1122,6 +1163,7 @@ def export_csv():
     include_avoided = request.args.get("av", "0") == "1"
     errors_only = request.args.get("errors_only", "0") == "1"
     run, rstate = parse_run_filter(request.args.get("run"), request.args.get("rstate"))
+    pub_from, pub_to = selected_pub_range()
     # text=1: aj stav zmazania a extrahovaný text (napr. pre eval_ai_relevance.py), skrátený pre Excel
     with_text = request.args.get("text", "0") == "1"
     text_col = f"LEFT(a.content_text, {EXPORT_TEXT_MAX_CHARS})" if with_text else "NULL"
@@ -1131,7 +1173,7 @@ def export_csv():
         ai_filter = selected_ai_filter(ai_relevance_ready(conn))
     where_sql, params = build_filters(days, extraction, only_slovak, relevance, include_deleted, include_avoided, only_ai_sport,
                                       run=run, run_state=rstate, extract_state=selected_extract_state(),
-                                      ai_relevance=ai_filter, country=country)
+                                      ai_relevance=ai_filter, country=country, pub_from=pub_from, pub_to=pub_to)
 
     errors_clause = " AND (a.fetch_error IS NOT NULL AND TRIM(a.fetch_error) <> '')" if errors_only else ""
 
@@ -1193,6 +1235,7 @@ def export_word():
     include_avoided = request.args.get("av", "0") == "1"
     errors_only = request.args.get("errors_only", "0") == "1"
     run, rstate = parse_run_filter(request.args.get("run"), request.args.get("rstate"))
+    pub_from, pub_to = selected_pub_range()
 
     with get_db_engine().begin() as conn:
         # zoznam z runu je naprieč krajinami, rovnako ako v browse()
@@ -1200,7 +1243,7 @@ def export_word():
         ai_filter = selected_ai_filter(ai_relevance_ready(conn))
     where_sql, params = build_filters(days, extraction, only_slovak, relevance, include_deleted, include_avoided, only_ai_sport,
                                       run=run, run_state=rstate, extract_state=selected_extract_state(),
-                                      ai_relevance=ai_filter, country=country)
+                                      ai_relevance=ai_filter, country=country, pub_from=pub_from, pub_to=pub_to)
 
     errors_clause = " AND (a.fetch_error IS NOT NULL AND TRIM(a.fetch_error) <> '')" if errors_only else ""
 

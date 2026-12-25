@@ -476,3 +476,26 @@ class TestNormalizeWhen:
         assert normalize_when("1m") == "1m"
         assert normalize_when("abc") == "7d"
         assert normalize_when(None) == "7d"
+
+
+class TestPreferredQuery:
+    """Q1 — Google News dlhý dopyt odreže (12/2026: 12 webov → výsledky o zlate)."""
+    DOMAINS = {f"d{i:02}.dz" for i in range(12)}
+
+    def test_short_and_slovak_terms_first(self):
+        from datetime import date
+        from search_flow_news import MAX_MEDIA, build_query_preferred
+        q = build_query_preferred(self.DOMAINS, date(2027, 1, 1))
+        assert q.startswith("(Slovaquie OR ") and q.count("site:") == MAX_MEDIA
+
+    def test_all_domains_within_three_days(self):
+        from datetime import date, timedelta
+        from search_flow_news import preferred_group
+        days = [preferred_group(self.DOMAINS, date(2027, 1, 1) + timedelta(days=i)) for i in range(3)]
+        assert set().union(*days) == self.DOMAINS
+
+    def test_long_preset_warns(self, caplog):
+        from search_flow_news import check_query_length
+        with caplog.at_level("WARNING"):
+            check_query_length(" OR ".join(f"site:{d}" for d in self.DOMAINS), "q1")
+            assert "12 webov" in caplog.text

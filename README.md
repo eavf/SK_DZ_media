@@ -178,13 +178,13 @@ Each run executes up to three SerpAPI queries:
 
 | Query | Scope | Trigger |
 |---|---|---|
-| Q1 | Preferred domains only (`site:domain1 OR site:domain2 …`) + Slovakia terms | Always |
+| Q1 | Slovakia terms + 4 preferred domains, the groups rotate daily | Always |
 | Q2 | Broad Algerian web (`site:.dz`) + Slovakia terms | Always |
 | Q3 | Global fallback — Slovakia terms + Algeria terms, no `site:` restriction | Only if Q1+Q2 return too few results or no preferred-domain articles |
 
 **How query strings are assembled:**
 
-- **Q1:** `(site:aps.dz OR site:elmoudjahid.dz OR …) (Slovaquie OR Slovak OR …)`
+- **Q1:** `(Slovaquie OR slovaque OR …) (site:aps.dz OR site:algerie360.com OR …)`
 - **Q2:** `site:.dz (Slovaquie OR Slovak OR …)`
 - **Q3:** `(Slovaquie OR Slovak OR …) (Algérie OR Algeria OR …)`
 
@@ -198,13 +198,10 @@ Multi-word Algeria terms are automatically quoted (e.g. `"El Mouradia"`). Before
 
 #### Query length limits
 
-Google enforces a hard limit of approximately **2 048 characters** per query string. At around **1 500 characters** the script emits a warning in the log; at or above 2 048 it logs an error indicating that results may be incomplete or the query may be silently truncated.
+Google News silently truncates long queries (measured 12/2026: after roughly 10 terms and `site:` operators together). With all 12 preferred domains first, the Slovak terms were cut off and Q1 returned articles about gold (the French word "or" left from `OR`). The generated Q1 therefore puts 4 Slovak terms first and uses 4 preferred domains per day; the groups rotate and the 7-day window covers the gap.
 
-The risk is highest for **Q1**: each preferred domain adds roughly 20–25 characters to the `site:` OR chain. With a large `sources.json` list, Q1 can approach the limit. Q2 and Q3 are unaffected in practice.
+The script logs a warning when a query has more than 4 `site:` operators or 1 500 characters, and an error at 2 048 characters. In your own preset (**Admin → Queries**) use at most 4 domains and put the Slovak terms first.
 
-If the warning appears, options are:
-- Remove lower-priority domains from `config/sources.json`
-- Save a shorter hand-crafted query as a Q1 preset via **Admin → Queries**
 
 #### Configuring queries and search terms
 
@@ -556,13 +553,13 @@ Každý beh vykonáva až tri SerpAPI dopyty:
 
 | Dopyt | Rozsah | Spustenie |
 |---|---|---|
-| Q1 | Len preferované domény (`site:domena1 OR site:domena2 …`) + slovenské termíny | Vždy |
+| Q1 | Slovenské termíny + 4 preferované domény, skupiny sa denne striedajú | Vždy |
 | Q2 | Široký alžírsky web (`site:.dz`) + slovenské termíny | Vždy |
 | Q3 | Globálny fallback — slovenské termíny + alžírske termíny, bez obmedzenia `site:` | Len ak Q1+Q2 vrátia málo výsledkov alebo žiadne z preferovaných domén |
 
 **Skladba query reťazcov:**
 
-- **Q1:** `(site:aps.dz OR site:elmoudjahid.dz OR …) (Slovaquie OR Slovak OR …)`
+- **Q1:** `(Slovaquie OR slovaque OR …) (site:aps.dz OR site:algerie360.com OR …)`
 - **Q2:** `site:.dz (Slovaquie OR Slovak OR …)`
 - **Q3:** `(Slovaquie OR Slovak OR …) (Algérie OR Algeria OR …)`
 
@@ -576,13 +573,10 @@ Viacslovné alžírske termíny sa automaticky dávajú do úvodzoviek (napr. `"
 
 #### Limity dĺžky query
 
-Google má hard limit približne **2 048 znakov** na jeden query reťazec. Pri **1 500 znakoch** skript vypíše varovanie do logu; pri 2 048 a viac zaloguje chybu s upozornením, že výsledky môžu byť neúplné alebo query môže byť potichu skrátený.
+Google News dlhý dopyt potichu odreže (merané 12/2026: asi po 10 výrazoch a operátoroch `site:` spolu). Keď bolo na začiatku všetkých 12 preferovaných domén, slovenské termíny vypadli a Q1 vracal články o zlate (z `OR` ostalo francúzske „or“). Generovaný Q1 preto dáva 4 slovenské termíny na začiatok a používa 4 preferované domény denne; skupiny sa striedajú a medzeru pokryje okno 7 dní.
 
-Riziko sa týka hlavne **Q1**: každá preferovaná doména pridá ~20–25 znakov do `site:` OR reťazca. Pri rozsiahlom zozname `sources.json` sa Q1 môže priblížiť k limitu. Q2 a Q3 sú v praxi bezpečné.
+Skript zaloguje varovanie, keď má dopyt viac ako 4 operátory `site:` alebo 1 500 znakov, a chybu pri 2 048 znakoch. Vo vlastnom presete (**Admin → Queries**) použite najviac 4 domény a slovenské termíny dajte na začiatok.
 
-Ak sa varovanie objaví, možnosti sú:
-- Odstrán menej dôležité domény z `config/sources.json`
-- Ulož kratší ručne zostavený query ako Q1 preset cez **Admin → Queries**
 
 #### Nastavenie dopytov a vyhľadávacích termínov
 
@@ -936,13 +930,13 @@ Chaque exécution lance jusqu'à trois requêtes SerpAPI :
 
 | Requête | Périmètre | Déclenchement |
 |---|---|---|
-| Q1 | Domaines préférés uniquement (`site:domaine1 OR site:domaine2 …`) + termes Slovaquie | Toujours |
+| Q1 | Termes Slovaquie + 4 domaines préférés, les groupes alternent chaque jour | Toujours |
 | Q2 | Web algérien large (`site:.dz`) + termes Slovaquie | Toujours |
 | Q3 | Repli global — termes Slovaquie + termes Algérie, sans restriction `site:` | Uniquement si Q1+Q2 retournent trop peu de résultats ou aucun article de domaine préféré |
 
 **Composition des chaînes de requête :**
 
-- **Q1 :** `(site:aps.dz OR site:elmoudjahid.dz OR …) (Slovaquie OR Slovak OR …)`
+- **Q1 :** `(Slovaquie OR slovaque OR …) (site:aps.dz OR site:algerie360.com OR …)`
 - **Q2 :** `site:.dz (Slovaquie OR Slovak OR …)`
 - **Q3 :** `(Slovaquie OR Slovak OR …) (Algérie OR Algeria OR …)`
 
@@ -956,13 +950,10 @@ Les termes algériens composés de plusieurs mots sont automatiquement mis entre
 
 #### Limites de longueur des requêtes
 
-Google impose une limite stricte d'environ **2 048 caractères** par chaîne de requête. À partir de **1 500 caractères**, le script émet un avertissement dans le journal ; à 2 048 caractères ou plus, il enregistre une erreur indiquant que les résultats peuvent être incomplets ou que la requête peut être tronquée silencieusement.
+Google News tronque silencieusement les requêtes longues (mesuré en 12/2026 : après environ 10 termes et opérateurs `site:` au total). Avec les 12 domaines préférés en tête, les termes slovaques étaient coupés et Q1 renvoyait des articles sur l'or (le mot « or » issu de `OR`). La requête Q1 générée place donc 4 termes slovaques en premier et utilise 4 domaines préférés par jour ; les groupes alternent et la fenêtre de 7 jours couvre l'intervalle.
 
-Le risque est le plus élevé pour **Q1** : chaque domaine préféré ajoute environ 20–25 caractères à la chaîne `site:` OR. Avec une liste `sources.json` étendue, Q1 peut approcher la limite. Q2 et Q3 ne sont pas concernés en pratique.
+Le script émet un avertissement au-delà de 4 opérateurs `site:` ou de 1 500 caractères, et une erreur à 2 048 caractères. Dans votre propre préréglage (**Admin → Queries**), utilisez au plus 4 domaines et placez les termes slovaques en premier.
 
-Si l'avertissement apparaît, les options sont :
-- Supprimer les domaines moins prioritaires de `config/sources.json`
-- Enregistrer une requête plus courte comme préréglage Q1 via **Admin → Queries**
 
 #### Configuration des requêtes et des termes de recherche
 

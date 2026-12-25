@@ -78,10 +78,25 @@ def build_site_or(domains: set[str]) -> str:
         raise ValueError("PREFERRED_DOMAINS is empty")
     return "(" + " OR ".join(f"site:{d}" for d in sorted(domains)) + ")"
 
-def build_query(domains: set[str] | None = None) -> str:
-    """Postaví SerpAPI query. S domains = preferred whitelist, bez = broad site:.dz."""
-    sites = build_site_or(domains) if domains else "site:.dz"
-    return f"{sites} {slovakia_terms()} {unwanted_url_filters()}"
+def preferred_group(domains: set[str], day: date | None = None) -> set[str]:
+    """Preferované domény na daný deň: skupiny po MAX_MEDIA sa denne striedajú (okno 7 dní medzeru pokryje)."""
+    lst = sorted(domains)
+    groups = [lst[i:i + MAX_MEDIA] for i in range(0, len(lst), MAX_MEDIA)]
+    return set(groups[(day or date.today()).toordinal() % len(groups)]) if groups else set()
+
+
+def build_query_preferred(domains: set[str], day: date | None = None) -> str:
+    """Q1: slovenské výrazy + skupina preferovaných domén dňa.
+
+    Všetkých 12 domén naraz Google odrezal aj so slovenskými výrazmi: v 12/2026 vrátil Q1 74 článkov,
+    žiadny so Slovenskom v titulku, 21 o zlate (z "OR" ostalo francúzske „or“).
+    """
+    return f"{_short_slovak_terms()} {build_site_or(preferred_group(domains, day))}"
+
+
+def build_query() -> str:
+    """Q2: celý alžírsky web (site:.dz)."""
+    return f"site:.dz {slovakia_terms()} {unwanted_url_filters()}"
 
 def build_query_global() -> str:
     """Q3 fallback: globálne hľadanie článkov spomínajúcich oba štáty (bez site: obmedzenia)."""
@@ -167,7 +182,11 @@ _QUERY_WARN_LEN = 1500   # varovanie pri prekročení
 _QUERY_MAX_LEN  = 2048   # Google hard limit
 
 def check_query_length(query: str, qtype: str) -> None:
-    """Skontroluje dĺžku query a zaloguje varovanie / chybu ak sa blíži k limitu Googlu."""
+    """Skontroluje počet webov a dĺžku query a zaloguje varovanie / chybu ak ju Google môže odrezať."""
+    sites = query.count("site:")
+    if sites > MAX_MEDIA:
+        logger.warning("%s má %d webov (site:), Google News dlhý dopyt ticho odreže a slovenské výrazy môžu vypadnúť — "
+                       "použi najviac %d webov alebo preset Default v Admin → Queries.", qtype.upper(), sites, MAX_MEDIA)
     n = len(query)
     if n >= _QUERY_MAX_LEN:
         logger.error(
@@ -715,7 +734,7 @@ def main() -> None:
     ts = int(time.time())
 
     # Q1: preferred media whitelist
-    q1 = _load_active_query("q1") or build_query(PREFERRED_DOMAINS)
+    q1 = _load_active_query("q1") or build_query_preferred(PREFERRED_DOMAINS)
     check_query_length(q1, "q1")
     logger.info("[1/2] Q1 (PREFERRED): %s", q1)
     try:

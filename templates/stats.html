@@ -32,12 +32,12 @@
   }
   a.bars { display:block; }
   a.bars:hover, a.bars:focus-visible { background:rgba(255,255,255,.07); }
-  .bar {
-    position:absolute; bottom:0; left:0; right:0;
-    border-radius:2px 2px 0 0;
-  }
-  .bar-sk  { background: rgba(100,160,255,.5); }
-  .bar-rel { background: rgba(69,212,131,.8); }
+  /* skladaný stĺpec: neoznačené dole pri osi, aby sa dali porovnať medzi dňami */
+  .stack { position:absolute; bottom:0; left:0; right:0; display:flex; flex-direction:column-reverse; gap:1px; border-radius:3px 3px 0 0; overflow:hidden; }
+  .stack > div { flex-basis:0; min-height:2px; }
+  .seg-new { background:#3987e5; }
+  .seg-rel { background:#2fa866; }
+  .seg-irrel { background:#6b7690; }
   .bar-label {
     font-size:9px; color:var(--muted); text-align:center;
     white-space:nowrap; overflow:hidden; max-width:100%;
@@ -45,7 +45,7 @@
     height:34px; line-height:1; margin-top:2px;
   }
   .bar-label.hidden { visibility:hidden; }
-  .chart-legend { display:flex; gap:14px; margin-top:8px; }
+  .chart-legend { display:flex; flex-wrap:wrap; gap:14px; margin-top:8px; }
   .legend-dot { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; }
 </style>
 {% endblock %}
@@ -126,13 +126,14 @@
         <div class="bar-chart">
           {% for d in sk_timeline %}
             <div class="bar-group">
-              {% set tip = ("týždeň od " if group_by_week else "") ~ d.day ~ ": SK=" ~ d.sk_count ~ ", SK+rel=" ~ d.sk_rel %}
-              {% if d.sk_count %}
+              {% set tip = ("týždeň od " if group_by_week else "") ~ d.day ~ ": " ~ d.total ~ " (neoznačené " ~ d.new ~ ", relevantné " ~ d.rel ~ ", nerelevantné " ~ d.irrel ~ ")" %}
+              {% if d.total %}
               {# rovnaké podmienky ako graf: SK kontext, bez zmazaných, aj skryté domény #}
               <a class="bars" title="{{ tip }} – zobraziť články" aria-label="{{ tip }} – zobraziť články"
                  href="/browse?days=0&extraction=all&sk=1&rel=all&del=0&av=1&c={{ country }}&pub_from={{ d.day }}&pub_to={{ d.last_day }}">
-                <div class="bar bar-sk"  style="height:{{ d.sk_pct  }}%"></div>
-                <div class="bar bar-rel" style="height:{{ d.rel_pct }}%"></div>
+                <div class="stack" style="height:{{ d.height }}%">
+                  {% for part in ("new", "rel", "irrel") if d[part] %}<div class="seg-{{ part }}" style="flex-grow:{{ d[part] }}"></div>{% endfor %}
+                </div>
               </a>
               {% else %}
               <div class="bars" title="{{ tip }}"></div>
@@ -143,8 +144,11 @@
         </div>
       </div>
       <div class="chart-legend small">
-        <span><span class="legend-dot" style="background:rgba(100,160,255,.55)"></span>SK mention</span>
-        <span><span class="legend-dot" style="background:rgba(69,212,131,.75)"></span>SK mention + relevancia 1</span>
+        {% for part, name, rel in [("new", "neoznačené", "null"), ("rel", "relevantné", "1"), ("irrel", "nerelevantné", "0")] %}
+          {% set n = sk_timeline | sum(attribute=part) %}
+          <span><span class="legend-dot seg-{{ part }}"></span>{% if n %}<a title="Zobraziť články za celé obdobie grafu"
+            href="/browse?days=0&extraction=all&sk=1&rel={{ rel }}&del=0&av=1&c={{ country }}&pub_from={{ sk_timeline[0].day }}&pub_to={{ sk_timeline[-1].last_day }}">{{ name }}: <strong>{{ n }}</strong></a>{% else %}{{ name }}: <strong>0</strong>{% endif %}</span>
+        {% endfor %}
       </div>
     {% else %}
       <div class="small">Žiadne dáta pre zvolené obdobie.</div>

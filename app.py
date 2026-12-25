@@ -860,29 +860,31 @@ def bulk_exclude_domains():
 def build_sk_timeline(rows, start: date, end: date, by_week: bool) -> list[dict]:
     """
     Stĺpce grafu na /stats: jeden za každý deň (týždeň od pondelka) obdobia, aj keď v ňom nie sú články,
-    aby os zodpovedala skutočnému času. rows: day, sk_count, sk_rel; pri týždňoch je day aj start pondelok.
+    aby os zodpovedala skutočnému času. rows: day, sk_count, sk_new (neoznačené), sk_rel;
+    pri týždňoch je day aj start pondelok.
     """
     step = timedelta(days=7 if by_week else 1)
-    counts = {r["day"]: (int(r["sk_count"]), int(r["sk_rel"])) for r in rows}
+    counts = {r["day"]: (int(r["sk_count"]), int(r["sk_new"]), int(r["sk_rel"])) for r in rows}
     if not counts:
         return []
     end = max(end, *counts)      # článok môže mať dátum v budúcnosti
-    max_sk = max(sk for sk, _ in counts.values())
+    max_sk = max(total for total, *_ in counts.values())
     n_bars = (end - start) // step + 1
     label_every = 1 if n_bars <= 31 else (4 if by_week else 7)
     out = []
     for i in range(n_bars):
         day = start + i * step
-        sk, rel = counts.get(day, (0, 0))
+        total, new, rel = counts.get(day, (0, 0, 0))
         out.append({
             "day": day.isoformat(),
             "last_day": (day + step - timedelta(days=1)).isoformat(),
             "label": day.isoformat()[5:],
             "show_label": i % label_every == 0,
-            "sk_count": sk,
-            "sk_rel": rel,
-            "sk_pct": round(sk / max_sk * 100),
-            "rel_pct": round(rel / max_sk * 100),
+            "total": total,
+            "new": new,
+            "rel": rel,
+            "irrel": total - new - rel,
+            "height": round(total / max_sk * 100, 1),
         })
     return out
 
@@ -972,6 +974,7 @@ def stats():
             SELECT
                 {date_expr} AS day,
                 COUNT(*) AS sk_count,
+                SUM(CASE WHEN a.relevance IS NULL THEN 1 ELSE 0 END) AS sk_new,
                 SUM(CASE WHEN a.relevance = 1 THEN 1 ELSE 0 END) AS sk_rel
             FROM articles a
             JOIN sources s ON s.id = a.source_id

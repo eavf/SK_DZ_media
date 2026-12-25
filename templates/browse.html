@@ -51,14 +51,15 @@
   {% if only_slovak %}<span class="pill ok">SK: áno</span>{% endif %}
   {% if relevance != 'all' %}<span class="pill {% if relevance == '1' or relevance == '1_or_null' %}ok{% else %}warn{% endif %}">{% if relevance == '1' %}relevantné{% elif relevance == '1_or_null' %}rel + neoznačené{% elif relevance == '0' %}nerelevantné{% elif relevance == '0_or_null' %}irel + neoznačené{% elif relevance == 'null' %}neoznačené{% endif %}</span>{% endif %}
   {% if del_mode == 'ai' %}<span class="pill warn">vyradené AI (šport)</span>{% elif include_deleted %}<span class="pill warn">+ zmazané</span>{% endif %}
+  {% if ai_filter %}<span class="pill {% if ai_filter == '1' %}ok{% elif ai_filter == '0' %}warn{% endif %}" title="Filter AI návrh">{% if ai_filter == '1' %}AI: relevantné{% elif ai_filter == '0' %}AI: nerelevantné{% else %}AI: neposúdené{% endif %}</span>{% endif %}
   {% if include_avoided %}<span class="pill warn">+ skryté</span>{% endif %}
   {% if state %}
     <span class="pill info">{{ state_label }}</span>
-    <a class="pill pill-btn" href="/browse?days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}{% if run %}&run={{ run }}&rstate={{ rstate or '' }}{% endif %}" title="Zrušiť filter stavu extrakcie">× {{ state_label }}</a>
+    <a class="pill pill-btn" href="/browse?days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}{% if ai_filter %}&ai={{ ai_filter }}{% endif %}{% if run %}&run={{ run }}&rstate={{ rstate or '' }}{% endif %}" title="Zrušiť filter stavu extrakcie">× {{ state_label }}</a>
   {% endif %}
   {% if run %}
     <span class="pill info" title="Články z runu {{ run }}">run: {{ run }}{% if rstate_label %} · {{ rstate_label }}{% endif %}</span>
-    <a class="pill pill-btn" href="/browse?days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}" title="Zrušiť filter runu">× run</a>
+    <a class="pill pill-btn" href="/browse?days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}{% if ai_filter %}&ai={{ ai_filter }}{% endif %}" title="Zrušiť filter runu">× run</a>
     <a class="pill pill-btn" href="/process" title="Späť na zoznam runov">Process</a>
   {% endif %}
 {% endblock %}
@@ -187,8 +188,8 @@
 
         <div class="hr" style="width:100%;margin:12px 0 8px"></div>
 
-        <a class="pill pill-btn" href="/export/csv?c={{ country }}&days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}">Export CSV</a>
-        <a class="pill pill-btn" href="/export/word?c={{ country }}&days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}">Export Word</a>
+        <a class="pill pill-btn" href="/export/csv?c={{ country }}&days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}{% if ai_filter %}&ai={{ ai_filter }}{% endif %}{% if run %}&run={{ run }}&rstate={{ rstate or '' }}{% endif %}{% if state %}&state={{ state }}{% endif %}">Export CSV</a>
+        <a class="pill pill-btn" href="/export/word?c={{ country }}&days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}{% if ai_filter %}&ai={{ ai_filter }}{% endif %}{% if run %}&run={{ run }}&rstate={{ rstate or '' }}{% endif %}{% if state %}&state={{ state }}{% endif %}">Export Word</a>
       </div>
     </div>
   </div>
@@ -367,7 +368,7 @@
         [["relevance", d.rel], ["days", d.days], ["extraction", d.extraction],
          ["sk", d.sk], ["rel", d.relfilter], ["del", d.del], ["av", d.av],
          ["run", {{ (run or "") | tojson }}], ["rstate", {{ (rstate or "") | tojson }}],
-         ["state", {{ (state or "") | tojson }}], ["c", {{ ("" if run else country) | tojson }}]
+         ["state", {{ (state or "") | tojson }}], ["ai", {{ (ai_filter or "") | tojson }}], ["c", {{ ("" if run else country) | tojson }}]
         ].forEach(function([name, value]){
           const i = document.createElement("input");
           i.type = "hidden"; i.name = name; i.value = value;

@@ -388,6 +388,17 @@ def ai_relevance_ready(conn) -> bool:
     return columns_ready(conn)
 
 
+def selected_ai_filter(ai_ready: bool) -> str | None:
+    """Filter „AI návrh“ z parametra `ai`; None = bez filtra (aj neznáma hodnota alebo chýbajúca migrácia)."""
+    value = request.args.get("ai")
+    return value if ai_ready and value in AI_RELEVANCE_FILTERS else None
+
+
+def selected_extract_state() -> str | None:
+    value = request.args.get("state")
+    return value if value in EXTRACT_STATE_LABELS else None
+
+
 def _extract_state_sql(state: str) -> str:
     from extract_bulk import TRANSIENT_ERROR_SQL
     if state == "pending":
@@ -628,7 +639,7 @@ def browse():
     include_deleted, only_ai_sport = parse_del_mode(del_mode)
     include_avoided = request.args.get("av", "0") == "1"
     run, rstate = parse_run_filter(request.args.get("run"), request.args.get("rstate"))
-    state = request.args.get("state") if request.args.get("state") in EXTRACT_STATE_LABELS else None
+    state = selected_extract_state()
     engine = get_db_engine()
     with engine.begin() as conn:
         ai_ready = ai_relevance_ready(conn)
@@ -636,7 +647,7 @@ def browse():
     # zoznam z runu (preklik z Process) je naprieč krajinami, inak by nesedeli počty
     country = "all" if run or not with_countries else selected_country()
     g.country_active = country
-    ai_filter = request.args.get("ai") if ai_ready and request.args.get("ai") in AI_RELEVANCE_FILTERS else None
+    ai_filter = selected_ai_filter(ai_ready)
 
     where_sql, params = build_filters(days, extraction, only_slovak, relevance, include_deleted, include_avoided, only_ai_sport,
                                       run=run, run_state=rstate, extract_state=state, ai_relevance=ai_filter, country=country)
@@ -1110,13 +1121,17 @@ def export_csv():
     include_deleted, only_ai_sport = parse_del_mode(del_mode)
     include_avoided = request.args.get("av", "0") == "1"
     errors_only = request.args.get("errors_only", "0") == "1"
+    run, rstate = parse_run_filter(request.args.get("run"), request.args.get("rstate"))
     # text=1: aj stav zmazania a extrahovaný text (napr. pre eval_ai_relevance.py), skrátený pre Excel
     with_text = request.args.get("text", "0") == "1"
     text_col = f"LEFT(a.content_text, {EXPORT_TEXT_MAX_CHARS})" if with_text else "NULL"
     with get_db_engine().begin() as conn:
-        country = selected_country() if countries.countries_ready(conn) else "all"
+        # zoznam z runu je naprieč krajinami, rovnako ako v browse()
+        country = selected_country() if not run and countries.countries_ready(conn) else "all"
+        ai_filter = selected_ai_filter(ai_relevance_ready(conn))
     where_sql, params = build_filters(days, extraction, only_slovak, relevance, include_deleted, include_avoided, only_ai_sport,
-                                      country=country)
+                                      run=run, run_state=rstate, extract_state=selected_extract_state(),
+                                      ai_relevance=ai_filter, country=country)
 
     errors_clause = " AND (a.fetch_error IS NOT NULL AND TRIM(a.fetch_error) <> '')" if errors_only else ""
 
@@ -1177,11 +1192,15 @@ def export_word():
     include_deleted, only_ai_sport = parse_del_mode(del_mode)
     include_avoided = request.args.get("av", "0") == "1"
     errors_only = request.args.get("errors_only", "0") == "1"
+    run, rstate = parse_run_filter(request.args.get("run"), request.args.get("rstate"))
 
     with get_db_engine().begin() as conn:
-        country = selected_country() if countries.countries_ready(conn) else "all"
+        # zoznam z runu je naprieč krajinami, rovnako ako v browse()
+        country = selected_country() if not run and countries.countries_ready(conn) else "all"
+        ai_filter = selected_ai_filter(ai_relevance_ready(conn))
     where_sql, params = build_filters(days, extraction, only_slovak, relevance, include_deleted, include_avoided, only_ai_sport,
-                                      country=country)
+                                      run=run, run_state=rstate, extract_state=selected_extract_state(),
+                                      ai_relevance=ai_filter, country=country)
 
     errors_clause = " AND (a.fetch_error IS NOT NULL AND TRIM(a.fetch_error) <> '')" if errors_only else ""
 

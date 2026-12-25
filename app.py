@@ -546,6 +546,15 @@ def dashboard():
     )
 
 
+@app.get("/services/status")
+@user_required
+def services_status():
+    """Stav externých služieb pre panel na dashboarde (?refresh=1 = skontrolovať teraz)."""
+    from flask import jsonify
+    from service_status import get_status
+    return jsonify(get_status(refresh=request.args.get("refresh") == "1"))
+
+
 @app.get("/browse")
 def browse():
     days = int(request.args.get("days", 0))

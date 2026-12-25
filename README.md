@@ -1150,6 +1150,7 @@ docker pull eavfeavf/dz-news:latest
 ### 2026-12-25
 - **Model NVIDIA** pre AI filter športu, návrh relevancie aj preklad: `nvidia/nemotron-3.5-super-vl-120b-a12b` (`nemotron-3.5-bolt-e4b` neodpovedá, `nemotron-3-ultra-550b` vracia 404, `nemotron-3-super-120b` 410).
 - **AI filter športu** má vypnutý reasoning (`enable_thinking: false`), inak model vrátil prázdnu odpoveď.
+- **Dashboard – panel „Externé služby“** (pre prihlásených): stav SerpAPI vrátane zostatku, AI modelov, prekladača, SMTP a relé, odkedy výpadok trvá a kedy služba naposledy fungovala (`service_status.py`, `GET /services/status`). Výsledok platí 30 minút, tlačidlo „Skontrolovať teraz“ ho obnoví.
 
 ### 2026-12-23
 - **README** zosúladené s kódom (roly, denný mail, dopyty Q1/Q2, AI návrh relevancie, API a MCP) a nové snímky aplikácie; doplnený súbor `LICENSE` (MIT). Z dokumentácie odstránené interné adresy.

@@ -15,6 +15,13 @@
     font-size:18px; line-height:1;
     flex:0 0 auto;
   }
+  .svc-list{ display:grid; grid-template-columns:1fr; gap:8px; }
+  .svc-list:not(:empty){ margin-top:10px; }
+  @media(min-width:980px){ .svc-list{ grid-template-columns:1fr 1fr; } }
+  .svc-item{ display:flex; justify-content:space-between; align-items:center; gap:12px; padding:8px 10px;
+             border:1px solid var(--line); border-radius:10px; background:rgba(255,255,255,.03); }
+  .svc-item > div{ min-width:0; overflow-wrap:anywhere; font-size:13px; line-height:1.5; }
+  .svc-item .pill{ flex:0 0 auto; }
   .btn-primary{ background: var(--btn2); border-color: rgba(139,188,255,.25); }
 </style>
 {% endblock %}
@@ -56,6 +63,20 @@
       </div>
     </div>
   </div>
+
+  {% if current_user.is_authenticated and current_user.has_role('user') %}
+  {# načíta sa až po zobrazení stránky (kontrola môže trvať desiatky sekúnd), viď service_status.py #}
+  <div class="box" id="svc" style="margin-top:12px">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap">
+      <h2 style="margin:0">Externé služby <span class="pill" id="svc-summary">načítavam…</span></h2>
+      <div style="display:flex; align-items:center; gap:10px">
+        <span class="small" id="svc-time"></span>
+        <button type="button" id="svc-refresh" title="Nová kontrola najskôr minútu po predošlej">Skontrolovať teraz</button>
+      </div>
+    </div>
+    <div class="svc-list" id="svc-list" aria-live="polite"></div>
+  </div>
+  {% endif %}
 
   <div class="hr"></div>
 
@@ -110,4 +131,66 @@
 
   </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+{% if current_user.is_authenticated and current_user.has_role('user') %}
+<script>
+(function () {
+  const LABEL = { ok: "funguje", warn: "pozor", bad: "nefunguje", off: "vypnuté" };
+  const CLS = { ok: "ok", warn: "warn", bad: "bad", off: "anon" };
+  const list = document.getElementById("svc-list");
+  const summary = document.getElementById("svc-summary");
+  const time = document.getElementById("svc-time");
+  const btn = document.getElementById("svc-refresh");
+
+  function el(tag, cls, txt) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (txt) e.textContent = txt;
+    return e;
+  }
+
+  function setSummary(cls, txt) {
+    summary.className = "pill " + cls;
+    summary.textContent = txt;
+  }
+
+  function render(data) {
+    list.replaceChildren(...data.services.map(s => {
+      const item = el("div", "svc-item");
+      const left = el("div");
+      left.append(el("div", "", s.used_for), el("div", "small", s.name + (s.detail ? " — " + s.detail : "")));
+      if (s.status === "bad" || s.status === "warn") {
+        left.append(el("div", "small", "od " + s.since + (s.last_ok ? " · naposledy v poriadku " + s.last_ok : "")));
+      }
+      item.append(left, el("span", "pill " + (CLS[s.status] || ""), LABEL[s.status] || s.status));
+      return item;
+    }));
+    const n = st => data.services.filter(s => s.status === st).length;
+    if (n("bad")) setSummary("bad", "nefunguje: " + n("bad"));
+    else if (n("warn")) setSummary("warn", "upozornenia: " + n("warn"));
+    else setSummary("ok", "všetko funguje");
+    time.textContent = "kontrola " + data.checked_at;
+  }
+
+  async function load(refresh) {
+    btn.disabled = true;
+    setSummary("", "kontrolujem…");
+    try {
+      const r = await fetch("/services/status" + (refresh ? "?refresh=1" : ""), { headers: { Accept: "application/json" } });
+      if (!r.ok || r.redirected) throw new Error("HTTP " + r.status);
+      render(await r.json());
+    } catch (e) {
+      setSummary("bad", "stav sa nepodarilo načítať");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  btn.addEventListener("click", () => load(true));
+  load(false);
+})();
+</script>
+{% endif %}
 {% endblock %}

@@ -148,6 +148,18 @@ class TestEmailBreakdown:
         assert "Znovu videné: 17, z toho v maili: 4" in body
         assert "ostatné: označené ako nerelevantné 3, bez zmienky o Slovensku (zmazané) 10" in body
         assert msg["Subject"] == "DZ News – 2 na posúdenie (14 nových / 17 znovu videných)"
+        assert "Externé služby" not in body
+
+        scheduler.send_notification(14, 17, None, arts, service_errors=["AI kontrola športu: HTTP 404"])
+        msg = smtp.return_value.__enter__.return_value.send_message.call_args[0][0]
+        assert msg["Subject"].startswith("⚠ výpadok služby")
+        assert "AI kontrola športu: HTTP 404" in msg.get_content()
+
+    def test_service_check_never_breaks_email(self, monkeypatch):
+        import scheduler
+        import service_status
+        monkeypatch.setattr(service_status, "get_status", lambda refresh=False: 1 / 0)
+        assert scheduler.service_problems() == []
 
 
 class TestEmailArticleDisplay:

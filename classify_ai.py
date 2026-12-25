@@ -16,6 +16,7 @@ Konfigurácia (.env):
 Ostatné:
   - ai_label='other', ai_checked_at=NOW()
 
+Pri zlyhaní modelu odpovie záložný poskytovateľ, ak je nastavený (ai_fallback.py).
 Ak API zlyhá, článok ostáva neklasifikovaný (ai_checked_at IS NULL) a skúsi sa pri ďalšom behu
 (classify_pending). Výpadok API teda nikdy nič nevyradí. Pri rate limite (429) alebo po
 MAX_CONSECUTIVE_FAILURES zlyhaniach za sebou sa vyhodí ClassificationStopped a volajúci
@@ -35,6 +36,7 @@ import time
 import requests
 from sqlalchemy import text
 
+from ai_fallback import with_fallback
 from config.config import get_db_engine
 
 logger = logging.getLogger("classify_ai")
@@ -100,18 +102,30 @@ def is_enabled() -> bool:
     return enabled and bool(_api_key())
 
 
-def classify_sport(title: str | None, content: str | None) -> tuple[bool, str]:
-    """Zavolá AI a vráti (is_sport, reason). Pri chybe vyhodí výnimku."""
+def _messages(title: str | None, content: str | None) -> list[dict]:
     user_msg = f"Title: {title or ''}\n\nText:\n{(content or '')[:MAX_TEXT_CHARS]}"
+    return [{"role": "system", "content": _SYSTEM_PROMPT}, {"role": "user", "content": user_msg}]
+
+
+def _parse_answer(answer: str) -> tuple[bool, str]:
+    """JSON odpoveď modelu → (is_sport, reason). Pri neplatnej odpovedi ValueError."""
+    m = _JSON_RE.search(answer or "")
+    if not m:
+        raise ValueError(f"AI nevrátilo JSON: {(answer or '')[:200]!r}")
+    data = json.loads(m.group(0))
+    if not isinstance(data.get("sport"), bool):
+        raise ValueError(f"AI vrátilo neplatnú hodnotu 'sport': {answer[:200]!r}")
+    return data["sport"], str(data.get("reason") or "").strip()
+
+
+def classify_sport(title: str | None, content: str | None) -> tuple[bool, str]:
+    """Zavolá hlavný model a vráti (is_sport, reason). Pri chybe vyhodí výnimku."""
     resp = requests.post(
         f"{_base_url()}/chat/completions",
         headers={"Authorization": f"Bearer {_api_key()}", "Accept": "application/json"},
         json={
             "model": _model(),
-            "messages": [
-                {"role": "system", "content": _SYSTEM_PROMPT},
-                {"role": "user", "content": user_msg},
-            ],
+            "messages": _messages(title, content),
             "temperature": 0,
             "max_tokens": 80,
             # reasoning modely (Nemotron) by inak minuli tokeny na premýšľanie a vrátili prázdnu odpoveď
@@ -123,24 +137,17 @@ def classify_sport(title: str | None, content: str | None) -> tuple[bool, str]:
         raise RateLimited("NVIDIA API rate limit (429)")
     resp.raise_for_status()
 
-    answer = resp.json()["choices"][0]["message"]["content"] or ""
-    m = _JSON_RE.search(answer)
-    if not m:
-        raise ValueError(f"AI nevrátilo JSON: {answer[:200]!r}")
-    data = json.loads(m.group(0))
-    if not isinstance(data.get("sport"), bool):
-        raise ValueError(f"AI vrátilo neplatnú hodnotu 'sport': {answer[:200]!r}")
-    return data["sport"], str(data.get("reason") or "").strip()
+    return _parse_answer(resp.json()["choices"][0]["message"]["content"] or "")
 
 
 def _call_ai(title: str | None, content: str | None) -> tuple[bool, str]:
-    """classify_sport() s počítadlom zlyhaní za sebou.
+    """classify_sport() so zálohou (ai_fallback.py) a počítadlom zlyhaní za sebou.
 
     Bežnú chybu prepustí ďalej; po MAX_CONSECUTIVE_FAILURES zlyhaniach vyhodí ApiUnavailable.
     """
     global _consecutive_failures
     try:
-        result = classify_sport(title, content)
+        result = with_fallback(lambda: classify_sport(title, content), _messages(title, content), _parse_answer)
     except RateLimited:
         raise
     except Exception as e:

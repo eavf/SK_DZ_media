@@ -22,6 +22,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 import requests
@@ -108,6 +109,19 @@ def check_ai_model(model: str) -> dict:
     return _res(WARN if took > SLOW_SECONDS else OK, f"odpoveď za {took:.1f} s".replace(".", ","))
 
 
+def check_ai_fallback(provider) -> dict:
+    """Kľúč a dostupnosť záložných modelov — bez otázky modelu, bezplatné denné limity sú nízke."""
+    headers = {"Authorization": f"Bearer {provider.api_key}"}
+    if provider.is_openrouter:      # zoznam modelov je verejný, kľúč overí až /key
+        requests.get(f"{provider.base_url}/key", headers=headers, timeout=HTTP_TIMEOUT).raise_for_status()
+    r = requests.get(f"{provider.base_url}/models", headers=headers, timeout=HTTP_TIMEOUT)
+    r.raise_for_status()
+    offered = {str(m.get("id")).removeprefix("models/") for m in r.json()["data"]}
+    n = sum(m in offered for m in provider.models)
+    return _res(OK if n == len(provider.models) else WARN if n else BAD,
+                f"kľúč platí, modely v ponuke: {n} z {len(provider.models)}")
+
+
 def check_translator() -> dict:
     from translate import translate_ar_fr
     try:
@@ -169,6 +183,7 @@ def check_relay() -> dict:
 
 def _services() -> list[dict]:
     """Zoznam služieb: key, name, used_for, check (None = nekontroluje sa, platí 'result')."""
+    import ai_fallback
     import ai_relevance
     import classify_ai
     from translate import get_translator_backend, nvidia_translate_model
@@ -183,6 +198,14 @@ def _services() -> list[dict]:
         else:
             svc["result"] = _res(OFF, "vypnuté alebo chýba NVIDIA_API_KEY")
         out.append(svc)
+
+    backups = ai_fallback.providers()
+    for n, p in enumerate(backups, 1):
+        out.append({"key": f"ai_fallback{n}", "name": p.name, "used_for": f"AI – {n}. záloha",
+                    "check": partial(check_ai_fallback, p)})
+    if not backups:
+        out.append({"key": "ai_fallback1", "name": "nenastavená", "used_for": "AI – 1. záloha",
+                    "result": _res(OFF, "chýba AI_FALLBACK_API_KEY")})
 
     backend = get_translator_backend()
     label = {"local": "MarianMT (lokálna služba)", "deepl": "DeepL", "azure": "Azure Translator",
@@ -201,7 +224,7 @@ def _timed_check(fn, *args) -> dict:
     try:
         return fn(*args)
     except Exception as e:
-        logger.warning("Kontrola služby %s: %s (%s)", fn.__name__, _describe(e), type(e).__name__)
+        logger.warning("Kontrola služby %s: %s (%s)", getattr(fn, "func", fn).__name__, _describe(e), type(e).__name__)
         return _res(BAD, _describe(e))
 
 
@@ -231,6 +254,18 @@ def run_checks() -> list[dict]:
             status = WARN       # nepoužívaná služba neohrozuje chod
         out.append({"key": s["key"], "name": s["name"], "used_for": s["used_for"],
                     "status": status, "detail": res["detail"]})
+    return out
+
+
+def problems(services: list[dict]) -> list[str]:
+    """Riadky do denného e-mailu: nefunkčné služby a dochádzajúci kredit SerpAPI."""
+    out = [f"{s['used_for']} ({s['name']}): {s['detail']} – od {s.get('since', '?')}" for s in services
+           if s["status"] == BAD or (s["key"] == "serpapi" and s["status"] == WARN)]
+    ai_down = any(s["key"] in ("ai_sport", "ai_relevance") and s["status"] == BAD for s in services)
+    fallback_ok = any(s["key"].startswith("ai_fallback") and s["status"] in (OK, WARN) for s in services)
+    if ai_down:
+        out.append("AI zatiaľ zastupuje záloha." if fallback_ok
+                   else "AI nemá funkčnú zálohu – články ostanú neposúdené do ďalšieho behu.")
     return out
 
 

@@ -344,6 +344,16 @@ def serpapi_errors(bundle_path=None) -> list[str]:
             if (raw.get(q) or {}).get("error")]
 
 
+def service_problems() -> list[str]:
+    """Nefunkčné externé služby pre e-mail (obnoví aj stav na dashboarde). Nikdy nezhodí notifikáciu."""
+    try:
+        from service_status import get_status, problems
+        return problems(get_status(refresh=True)["services"])
+    except Exception as e:
+        logger.warning("Stav externých služieb sa nepodarilo zistiť: %s", type(e).__name__)
+        return []
+
+
 def send_notification(
     inserted: int,
     updated: int,
@@ -353,6 +363,7 @@ def send_notification(
     unverified: list[dict] | None = None,
     search_errors: list[str] | None = None,
     breakdown: tuple[dict[str, int], dict[str, int]] | None = None,
+    service_errors: list[str] | None = None,
 ) -> None:
     if not s.smtp_host or not s.notify_to:
         logger.info("SMTP nie je nakonfigurované — notifikácia preskočená.")
@@ -366,6 +377,8 @@ def send_notification(
 
     if search_errors and not failed_step:
         subject = f"⚠ chyba SerpAPI – {subject}"
+    elif service_errors:
+        subject = f"⚠ výpadok služby – {subject}"
 
     if failed_step:
         body = f"Pipeline zlyhala v kroku: {failed_step}\nSkontroluj logy v /app/logs/."
@@ -413,6 +426,9 @@ def send_notification(
                     lines.append(f"   {a['ai']}")
                 lines.append(f"   {a['url']}")
         body = "\n".join(lines)
+
+    if service_errors:
+        body += "\n\n!!! Externé služby – problém:\n" + "\n".join(f"   {e}" for e in service_errors)
 
     msg = EmailMessage()
     msg["Subject"] = subject
@@ -545,10 +561,11 @@ def run_pipeline() -> None:
         for e in search_errors:
             logger.error("SerpAPI: %s", e)
         breakdown = fetch_breakdown(run_ids, run_start) if run_ids else ({}, {})
-        send_notification(inserted, updated, failed_step, articles, reseen, unverified, search_errors, breakdown)
+        send_notification(inserted, updated, failed_step, articles, reseen, unverified, search_errors, breakdown,
+                          service_problems())
         logger.info("=== Pipeline hotová — nových: %s, aktualizovaných: %s ===", inserted, updated)
     else:
-        send_notification(0, 0, failed_step, [], [])
+        send_notification(0, 0, failed_step, [], [], service_errors=service_problems())
 
 
 def main() -> None:

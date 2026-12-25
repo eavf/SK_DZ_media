@@ -40,6 +40,7 @@ import time
 import requests
 from sqlalchemy import text
 
+from ai_fallback import with_fallback
 from classify_ai import ApiUnavailable, ClassificationStopped, RateLimited, _api_key, _base_url, _delay
 from config.config import get_db_engine
 
@@ -181,6 +182,10 @@ def parse_answer(answer: str) -> tuple[bool, int | None, str]:
 
 # ── volanie API ───────────────────────────────────────────────────────────────
 
+def _messages(row: dict) -> list[dict]:
+    return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": build_user_msg(row)}]
+
+
 def assess(row: dict, model: str | None = None) -> tuple[bool, int | None, str]:
     """Jedno volanie modelu. 429 → RateLimited, ostatné chyby ako výnimka."""
     resp = requests.post(
@@ -188,8 +193,7 @@ def assess(row: dict, model: str | None = None) -> tuple[bool, int | None, str]:
         headers={"Authorization": f"Bearer {_api_key()}", "Accept": "application/json"},
         json={
             "model": model or _model(),
-            "messages": [{"role": "system", "content": SYSTEM_PROMPT},
-                         {"role": "user", "content": build_user_msg(row)}],
+            "messages": _messages(row),
             "temperature": 0,
             "max_tokens": MAX_TOKENS,
             # reasoning modely (Nemotron) by inak minuli tokeny na premýšľanie
@@ -204,10 +208,10 @@ def assess(row: dict, model: str | None = None) -> tuple[bool, int | None, str]:
 
 
 def _assess_counted(row: dict) -> tuple[bool, int | None, str]:
-    """assess() s počítadlom zlyhaní za sebou — po MAX_CONSECUTIVE_FAILURES vyhodí ApiUnavailable."""
+    """assess() so zálohou (ai_fallback.py) a počítadlom zlyhaní za sebou — po MAX_CONSECUTIVE_FAILURES vyhodí ApiUnavailable."""
     global _consecutive_failures
     try:
-        result = assess(row)
+        result = with_fallback(lambda: assess(row), _messages(row), parse_answer)
     except RateLimited:
         raise
     except Exception as e:

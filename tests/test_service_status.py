@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import json
 import time
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 import requests
 
+import ai_fallback
 import app as app_module
 import service_status as ss
 
@@ -90,6 +92,47 @@ class TestChecks:
         monkeypatch.setattr(ss.smtplib, "SMTP", smtp)
         assert ss.check_smtp()["status"] == "ok"
         srv.send_message.assert_not_called()
+
+
+class TestFallback:
+    P = ai_fallback.Provider("OpenRouter", "k", "https://openrouter.ai/api/v1", ("a:free", "b:free"))
+
+    def _net(self, monkeypatch, offered, key_status=200):
+        monkeypatch.setattr(ss.requests, "get", lambda url, **k: _resp(key_status) if url.endswith("/key")
+                            else _resp(data={"data": [{"id": m} for m in offered]}))
+
+    @pytest.mark.parametrize("offered,status", [(["a:free", "b:free"], "ok"), (["b:free"], "warn"), (["x"], "bad")])
+    def test_models_offered(self, monkeypatch, offered, status):
+        self._net(monkeypatch, offered)
+        assert ss.check_ai_fallback(self.P)["status"] == status
+
+    def test_bad_key(self, monkeypatch):
+        self._net(monkeypatch, ["a:free", "b:free"], key_status=401)
+        assert ss._timed_check(partial(ss.check_ai_fallback, self.P))["status"] == "bad"
+
+    def test_listed_separately(self, monkeypatch):
+        def rows():
+            return [(s["key"], s["name"]) for s in ss._services() if s["key"].startswith("ai_fallback")]
+        assert rows() == [("ai_fallback1", "nenastavená")]
+        monkeypatch.setenv("AI_FALLBACK_API_KEY", "gsk_x")
+        monkeypatch.setenv("AI_FALLBACK2_API_KEY", "sk-or-y")
+        assert rows() == [("ai_fallback1", "Groq"), ("ai_fallback2", "OpenRouter")]
+
+
+class TestProblems:
+    def _s(self, key, status):
+        return {"key": key, "name": "N", "used_for": key, "status": status, "detail": "d", "since": "S"}
+
+    def test_nothing_to_report(self):
+        assert ss.problems([self._s("ai_sport", "ok"), self._s("relay", "warn"), self._s("ai_fallback1", "off")]) == []
+
+    def test_ai_down(self):
+        lines = ss.problems([self._s("ai_sport", "bad"), self._s("ai_fallback1", "ok")])
+        assert len(lines) == 2 and "zastupuje" in lines[1]
+        assert "nemá funkčnú zálohu" in ss.problems([self._s("ai_sport", "bad"), self._s("ai_fallback1", "off")])[1]
+
+    def test_low_serpapi_credit(self):
+        assert len(ss.problems([self._s("serpapi", "warn")])) == 1
 
 
 class TestRunChecks:

@@ -13,6 +13,8 @@ import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import pytest
+
 # ── 1. Shared temp directory for the whole test session ──────────────────────
 _TMP = Path(tempfile.mkdtemp(prefix="sk_dz_test_"))
 atexit.register(shutil.rmtree, _TMP, ignore_errors=True)
@@ -73,3 +75,11 @@ def _noop_configure_root_logging(settings, *, name: str = "cli") -> logging.Logg
 
 
 _cfg.configure_root_logging = _noop_configure_root_logging
+
+
+# ── 4. Záloha AI vypnutá, nech testy nezávisia od kľúča v .env (app.py ho načíta) ──
+@pytest.fixture(autouse=True)
+def _no_ai_fallback(monkeypatch):
+    for prefix in ("AI_FALLBACK", "AI_FALLBACK2"):
+        for name in ("API_KEY", "BASE_URL", "MODELS"):
+            monkeypatch.setenv(f"{prefix}_{name}", "")

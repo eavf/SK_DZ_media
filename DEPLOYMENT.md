@@ -146,12 +146,19 @@ claude.ai pri vlastnom konektore nevie poslať hlavičku s API kľúčom; bez pl
    `https://mcp.example.com/mcp/<kľúč>`, OAuth nevypĺňať. Konektor je potom dostupný na webe aj
    v aplikácii Claude (Windows) s tým istým účtom; v chate ho zapneš v ponuke nástrojov.
 
-**Zadanie prehľadu** — server ponúka prompt `prehlad_sk_dz` (v chate *„+“ → DZ News → Prehľad SK–DZ*,
-parametre `dni` a voliteľné `zameranie`). Hovorí, čo do prehľadu patrí (pravidlá ako pri ručnom označovaní),
+**Zadanie prehľadu** — server ponúka prompt `prehlad_sk_dz` (v chate *„+“ → DZ News → Prehľad SK–DZ a ďalšie krajiny*,
+parametre `dni` a voliteľné `zameranie` a `krajina`). Hovorí, čo do prehľadu patrí (pravidlá ako pri ručnom označovaní),
 že DZ News je len jeden zdroj a Claude má hľadať aj sám na webe (FR/AR/EN, alžírske aj slovenské zdroje),
 a predpisuje výstup vrátane sekcií „Nájdené mimo DB“ a „Poznámky k DB“. Text: `build_overview_prompt()`.
 Stačí aj krátka správa, napr. *„prehľad za 14 dní, zameraj sa na plyn“* — Claude si rovnaké zadanie
 vytiahne nástrojom `zadanie_prehladu` (pokyn je v inštrukciách servera). Nástroje DZ News musia byť v chate zapnuté.
+
+**Krajina** — bez uvedenia krajiny platí Alžírsko. Inú stačí napísať do správy: *„prehľad Tunisko 14 dní“*,
+*„prehľad všetkých krajín za týždeň“* (samostatná časť pre každú krajinu), *„články z Nigeru za mesiac“*.
+Kódy: `dz`, `tn`, `ne`, `mr`, `sn`, `all`; v `list_articles` aj `none` = nezaradené. Ak Claude po nasadení novej
+verzie parameter `country` nepozná, má uložený starý zoznam nástrojov — v *Nastavenia → Konektory* konektor
+obnov (alebo odpoj a pripoj) a začni nový chat.
+
 Články bez textu si Claude najprv stiahne sám z `url`; `fetch_article_page` je záloha, keď to zlyhá.
 
 Claude Code / iní klienti môžu namiesto kľúča v ceste poslať `Authorization: Bearer <kľúč>` na `https://…/mcp`.

@@ -318,11 +318,16 @@ def get_article(article_id: int):
     with get_db_engine().connect() as conn:
         r = conn.execute(text(_SELECT + " WHERE a.id = :id AND a.deleted_at IS NULL"),
                          {"id": article_id}).mappings().fetchone()
+        with_countries = bool(r) and countries.countries_ready(conn)
+        found = countries.countries_for(conn, [article_id]).get(article_id, []) if with_countries else []
     if not r:
         return _error(404, f"Článok {article_id} neexistuje alebo je vyradený")
     t = _topics(r["title"], r["title_fr"], r["snippet"], r["snippet_fr"], r["content_text"], r["content_text_fr"])
     max_chars = _int_arg("max_chars", 10**6, 100, 10**6)
-    return jsonify(_article_json(r, topics=t, include_text=True, max_chars=max_chars))
+    a = _article_json(r, topics=t, include_text=True, max_chars=max_chars)
+    if with_countries:
+        a["countries"] = [c["code"] for c in found]
+    return jsonify(a)
 
 
 PAGE_FETCH_TIMEOUT = (15, 45)   # connect, read — MCP klient nečaká donekonečna
@@ -389,6 +394,7 @@ def meta():
         """)).fetchall()
     return jsonify({
         "countries": [{"code": c, "name": n} for c, n in countries.names().items()],
+        "default_country": countries.default_country(),
         "topics": sorted(get_settings().topic_keywords),
         "relevance": list(_RELEVANCE_SQL) + ["all"],
         "languages": [{"lang": l, "count": n} for l, n in langs if l],
@@ -407,7 +413,8 @@ def openapi():
         "info": {
             "title": "DZ News Monitor API",
             "version": "1.0",
-            "description": "Read-only prístup k článkom alžírskych médií o vzťahoch Slovensko–Alžírsko. "
+            "description": "Read-only prístup k článkom médií o vzťahoch Slovenska s Alžírskom, Tuniskom, Nigerom, "
+                           "Mauritániou a Senegalom (parameter country, predvolene len Alžírsko). "
                            "Vyradené články (šport, bez SK kontextu, duplikáty) sa nevracajú.",
         },
         "servers": [{"url": base}],
@@ -455,7 +462,7 @@ def openapi():
             }},
             "/api/meta": {"get": {
                 "operationId": "getMeta",
-                "summary": "Dostupné hodnoty filtrov (témy, jazyky, zdroje)",
+                "summary": "Dostupné hodnoty filtrov (krajiny, témy, jazyky, zdroje)",
                 "responses": {"200": {"description": "Meta"}},
             }},
         },

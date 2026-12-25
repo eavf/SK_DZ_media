@@ -147,6 +147,13 @@ class TestGetArticle:
         d = _get(client, "/api/articles/7").get_json()
         assert d["id"] == 7 and len(d["text"]) == 30000 and d["text_truncated"] is False
 
+    def test_detail_has_countries(self, client, monkeypatch):
+        client.rows.append(_row(7, text="x"))
+        monkeypatch.setattr(api_module.countries, "countries_ready", lambda conn: True)
+        monkeypatch.setattr(api_module.countries, "countries_for",
+                            lambda conn, ids: {7: [{"code": "tn", "name": "Tunisko", "basis": "source"}]})
+        assert _get(client, "/api/articles/7").get_json()["countries"] == ["tn"]
+
     def test_not_found(self, client):
         assert _get(client, "/api/articles/999").status_code == 404
 

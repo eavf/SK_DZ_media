@@ -75,6 +75,58 @@ class TestOverviewPrompt:
         assert "prehlad_sk_dz" in names
 
 
+class TestCountries:
+    @pytest.mark.parametrize("given,code", [
+        ("", "dz"), ("tn", "tn"), ("Tunisko", "tn"), ("Tunis", "tn"), ("TUNISIE", "tn"), ("Niger", "ne"),
+        ("Mauretánia", "mr"), ("mauritania", "mr"), ("Sénégal", "sn"), ("Alžírsko", "dz"),
+    ])
+    def test_pick_one(self, given, code):
+        assert [c["code"] for c in mcp_server.pick_countries(given)] == [code]
+
+    def test_pick_all_default_first(self):
+        assert [c["code"] for c in mcp_server.pick_countries("všetky")] == ["dz", "tn", "ne", "mr", "sn"]
+        assert mcp_server.pick_countries("all") == mcp_server.pick_countries("všetky")
+
+    @pytest.mark.parametrize("bad", ["Nigéria", "Maroko", "xx"])
+    def test_unknown_country_is_error(self, bad):
+        with pytest.raises(mcp_server.ToolError, match="tn = Tunisko"):
+            mcp_server.pick_countries(bad)
+
+    def test_prompt_one_country(self):
+        t = mcp_server.build_overview_prompt("14", "", "Tunisko")
+        assert "**Slovensko–Tunisko**" in t and 'country="tn"' in t
+        assert "lapresse.tn" in t and "Tunisie" in t
+        assert "Alžír" not in t.replace("Iné krajiny než Alžírsko", "") and "aps.dz" not in t and "الجزائر" not in t
+
+    def test_prompt_all_countries(self):
+        t = mcp_server.build_overview_prompt("7", "", "all")
+        assert 'country="all"' in t and "Udalosti podľa krajín" in t and "`countries`" in t
+        assert all(x in t for x in ("aps.dz", "lapresse.tn", "anp.ne", "ami.mr", "aps.sn"))
+
+    def test_prompt_default_is_algeria_only(self):
+        t = mcp_server.build_overview_prompt("7")
+        assert "**Slovensko–Alžírsko**" in t and 'country="dz"' in t and "Tunis" not in t
+        assert "embbratislava.mfa.gov.dz" in t and "Veľvyslanectvo SR v Alžíri" in t
+
+    def test_without_config_only_algeria(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(mcp_server, "__file__", str(tmp_path / "mcp_server.py"))
+        assert [c["code"] for c in mcp_server.pick_countries("all")] == ["dz"]
+        assert "aps.dz" in mcp_server.build_overview_prompt("7")
+
+    def test_list_articles_sends_country(self, monkeypatch):
+        sent = []
+        monkeypatch.setattr(mcp_server, "_get", lambda path, params=None: sent.append(params) or {})
+        mcp_server.list_articles()
+        mcp_server.list_articles(country="TN")
+        assert [p["country"] for p in sent] == ["dz", "tn"]
+
+    def test_country_in_tool_schema(self):
+        tools = {t.name: t for t in asyncio.run(mcp_server.server.list_tools())}
+        dump = lambda n: str(tools[n].model_dump())
+        assert "'country'" in dump("list_articles") and "'krajina'" in dump("zadanie_prehladu")
+        assert "country" in mcp_server.server.instructions
+
+
 class TestOverviewTool:
     def test_tool_listed_and_returns_prompt(self):
         import asyncio

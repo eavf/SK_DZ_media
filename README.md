@@ -1148,6 +1148,7 @@ docker pull eavfeavf/dz-news:latest
 ## Changelog
 
 ### 2026-12-25
+- **MCP: výber krajiny** — `list_articles(country=)` a `krajina` v zadaní prehľadu (`dz` predvolene, `tn`, `ne`, `mr`, `sn`, `all`); stačí napísať „prehľad Tunisko 14 dní“. Detail článku v API vracia `countries`.
 - **Model NVIDIA** pre AI filter športu, návrh relevancie aj preklad: `nvidia/nemotron-3.5-super-vl-120b-a12b` (`nemotron-3.5-bolt-e4b` neodpovedá, `nemotron-3-ultra-550b` vracia 404, `nemotron-3-super-120b` 410).
 - **AI filter športu** má vypnutý reasoning (`enable_thinking: false`), inak model vrátil prázdnu odpoveď.
 - **Dashboard – panel „Externé služby“** (pre prihlásených): stav SerpAPI vrátane zostatku, AI modelov, prekladača, SMTP a relé, odkedy výpadok trvá a kedy služba naposledy fungovala (`service_status.py`, `GET /services/status`). Výsledok platí 30 minút, tlačidlo „Skontrolovať teraz“ ho obnoví.

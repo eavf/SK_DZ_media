@@ -34,14 +34,18 @@ from mcp.server.mcpserver.exceptions import ToolError  # text sa zobrazí AI (Ru
 server = MCPServer(
     name="dz-news",
     instructions=(
-        "Prístup k článkom alžírskych médií o vzťahoch Slovensko–Alžírsko, ktoré zbiera aplikácia DZ News Monitor. "
+        "Prístup k článkom médií o vzťahoch Slovenska s Alžírskom, Tuniskom, Nigerom, Mauritániou a Senegalom, "
+        "ktoré zbiera aplikácia DZ News Monitor. "
+        "Krajina sa volí parametrom country (v zadanie_prehladu krajina): dz = Alžírsko, tn = Tunisko, ne = Niger, "
+        "mr = Mauritánia, sn = Senegal, all = všetky. Bez neho dostaneš LEN Alžírsko — keď sa používateľ pýta "
+        "na inú krajinu alebo na všetky, vždy ho uveď. "
         "Vyradené články (šport, bez slovenského kontextu, duplikáty) sa nevracajú. "
         "Najprv použi list_articles (predvolene posledných 7 dní), detail a celý text získaš cez get_article. "
         "Ak článok nemá text (has_text = false, fetch_error uvádza dôvod), stiahni stránku z poľa url najprv "
         "vlastným nástrojom na čítanie webu; až keď to zlyhá (blokovanie, 403), použi fetch_article_page — stiahne "
         "ju zo servera aplikácie; pri method = page_text je v texte aj menu webu, vyber z neho len článok. "
         "Keď používateľ chce prehľad / súhrn / čo sa udialo (aj krátko, napr. „prehľad 14 dní, plyn“), "
-        "najprv zavolaj zadanie_prehladu(dni, zameranie) a postupuj presne podľa vráteného zadania — "
+        "najprv zavolaj zadanie_prehladu(dni, zameranie, krajina) a postupuj presne podľa vráteného zadania — "
         "databáza je len jeden zdroj, hľadaj aj sám na webe. "
         "Kópie (ten istý text pod inou URL) sú v list_articles zlúčené v poli copies — ich text nečítaj. "
         "Arabské články majú francúzsky preklad v poliach *_fr. Odpovedaj po slovensky, ak používateľ nepíše inak."
@@ -90,8 +94,9 @@ def list_articles(
     include_copies: bool = False,
     limit: int = 50,
     offset: int = 0,
+    country: str = "dz",
 ) -> dict:
-    """Zoznam článkov za obdobie (predvolene posledných 7 dní), najnovšie prvé.
+    """Zoznam článkov za obdobie (predvolene posledných 7 dní, len Alžírsko), najnovšie prvé.
 
     Args:
         date_from: od dátumu YYYY-MM-DD (predvolene date_to − 7 dní)
@@ -108,6 +113,9 @@ def list_articles(
             URL je len v poli `copies` najdlhšej verzie — jeho text nečítaj, stačí uviesť odkaz)
         limit: počet článkov (max 200)
         offset: posun pre stránkovanie
+        country: krajina článku (určuje ju médium, ktoré ho vydalo): dz = Alžírsko (predvolene), tn = Tunisko,
+            ne = Niger, mr = Mauritánia, sn = Senegal, all = všetky, none = nezaradené. Krajiny článku sú v poli
+            `countries`. Iné krajiny než Alžírsko sa zbierajú až od konca decembra 2026.
     """
     return _get("/articles", {
         "from": date_from, "to": date_to, "date_field": date_field, "relevance": relevance,
@@ -115,12 +123,13 @@ def list_articles(
         "has_text": "1" if has_text else None, "include_text": "1" if include_text else None,
         "max_chars": max_chars if include_text else None,
         "copies": "1" if include_copies else None, "limit": limit, "offset": offset,
+        "country": country.strip().lower(),
     })
 
 
 @server.tool()
 def get_article(article_id: int) -> dict:
-    """Detail jedného článku vrátane celého textu (originál aj francúzsky preklad)."""
+    """Detail jedného článku vrátane celého textu (originál aj francúzsky preklad) a krajín (`countries`)."""
     return _get(f"/articles/{article_id}")
 
 
@@ -142,7 +151,7 @@ def fetch_article_page(article_id: int, max_chars: int = 20000) -> dict:
 
 @server.tool()
 def get_filters() -> dict:
-    """Dostupné hodnoty filtrov: témy, relevancia, jazyky a najčastejšie zdroje."""
+    """Dostupné hodnoty filtrov: krajiny (parameter country), témy, relevancia, jazyky a najčastejšie zdroje."""
     return _get("/meta")
 
 
@@ -162,49 +171,123 @@ def _search_terms() -> dict:
     return out
 
 
-def build_overview_prompt(dni: str = "7", zameranie: str = "") -> str:
+def _country_config() -> list[dict]:
+    """Sledované krajiny z config/countries.json, prvá je predvolená; bez súboru (stdio režim) len Alžírsko."""
+    from pathlib import Path
+    try:
+        data = json.loads((Path(__file__).resolve().parent / "config" / "countries.json").read_text(encoding="utf-8"))
+        return sorted(data["countries"], key=lambda c: c["code"] != data["default"])
+    except (OSError, ValueError, KeyError):
+        return [{"code": "dz", "name": "Alžírsko"}]
+
+
+# ako krajinu môže napísať používateľ alebo AI navyše k názvu a search_terms z konfigurácie
+_COUNTRY_ALIASES = {"algerie": "dz", "algeria": "dz", "alzir": "dz", "tunis": "tn", "mauretania": "mr"}
+_ALL_COUNTRIES = {"all", "vsetky", "vsetky krajiny", "vsetko"}
+
+
+def _plain_text(value: str) -> str:
+    """Malé písmená bez diakritiky („Alžírsko“ → „alzirsko“)."""
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFKD", value) if not unicodedata.combining(c)).strip().lower()
+
+
+def pick_countries(krajina: str = "") -> list[dict]:
+    """Krajiny podľa kódu alebo názvu; prázdne = predvolená (Alžírsko), all / všetky = všetky."""
+    known, wanted = _country_config(), _plain_text(krajina or "")
+    if not wanted:
+        return known[:1]
+    if wanted in _ALL_COUNTRIES:
+        return known
+    for c in known:
+        if wanted in {c["code"], *map(_plain_text, [c["name"], *c.get("search_terms", [])])} \
+                or _COUNTRY_ALIASES.get(wanted) == c["code"]:
+            return [c]
+    raise ToolError(f"Neznáma krajina: {krajina} (dostupné: "
+                    + ", ".join(f"{c['code']} = {c['name']}" for c in known) + ", all = všetky)")
+
+
+def _web_search_lines(selected: list[dict], cfg: dict) -> str:
+    """Výrazy a médiá na vlastné hľadanie, riadok na krajinu."""
+    lines = []
+    for c in selected:
+        if c["code"] == "dz":
+            terms = cfg.get("algeria") or ["Algérie", "الجزائر"]
+            media = cfg.get("preferred") or ["aps.dz", "elmoudjahid.dz", "elwatan.com", "tsa-algerie.com"]
+            media = [*media, "mfa.gov.dz", "embbratislava.mfa.gov.dz"]
+        else:
+            terms = c.get("search_terms") or [c["name"]]
+            media = [*c.get("media", []), *c.get("domains", []), "weby vlády a ministerstva zahraničných vecí"]
+        lines.append(f"   - {c['name']}: [{', '.join(terms)}]; médiá: {', '.join(media)}")
+    return "\n".join(lines)
+
+
+def build_overview_prompt(dni: str = "7", zameranie: str = "", krajina: str = "") -> str:
     from datetime import date, timedelta
     try:
         days = max(1, min(int(str(dni).strip() or 7), 366))
     except ValueError:
         days = 7
+    selected = pick_countries(krajina)
+    many = len(selected) > 1
+    only_dz = [c["code"] for c in selected] == ["dz"]
+    names = ", ".join(c["name"] for c in selected)
+    code = "all" if many else selected[0]["code"]
     date_to = date.today()
     date_from = date_to - timedelta(days=days)
     cfg = _search_terms()
     sk = ", ".join(cfg.get("slovakia") or ["Slovaquie", "Slovakia", "سلوفاكيا", "Bratislava"])
-    dz = ", ".join(cfg.get("algeria") or ["Algérie", "الجزائر"])
-    sources = ", ".join(cfg.get("preferred") or ["aps.dz", "elmoudjahid.dz", "elwatan.com", "tsa-algerie.com"])
     focus = f"\n**Zameranie:** {zameranie.strip()} — tomuto daj prednosť, ostatné stručne.\n" if zameranie.strip() else ""
-    return f"""Priprav prehľad vzťahov **Slovensko–Alžírsko** za obdobie **{date_from:%d.%m.%Y} – {date_to:%d.%m.%Y}** ({days} {"deň" if days == 1 else "dni" if days < 5 else "dní"}).
+
+    subject = f"vzťahov Slovenska s krajinami **{names}**" if many else f"vzťahov **Slovensko–{names}**"
+    partner = "so sledovanou krajinou" if many else f"s krajinou {names}"
+    multilateral = ("EÚ, OSN, Palestína, Západná Sahara, energetika EÚ" if only_dz else
+                    "EÚ, OSN, Sahel, migrácia, Palestína, Západná Sahara")
+    embassy = "Veľvyslanectvo SR v Alžíri" if only_dz else "veľvyslanectvo SR, do ktorého pôsobnosti krajina patrí"
+    # nové krajiny sa zbierajú až od nasadenia, staršie články v DB nie sú
+    new_note = "" if only_dz else (
+        "\n   Iné krajiny než Alžírsko sa zbierajú až od konca decembra 2026 a hľadajú sa každý druhý deň — "
+        "pri nich je\n   vlastné hľadanie na webe dôležitejšie; prázdny výsledok z DB neznamená, že sa nič nestalo.")
+    all_note = "" if not many else (
+        "\n   Pole `countries` hovorí, ku ktorej krajine článok patrí (krajina média, ktoré ho vydalo); "
+        "prázdne = nezaradený,\n   krajinu urči podľa obsahu.")
+    if many:
+        events = (f"2. **Udalosti podľa krajín** ({' · '.join(c['name'] for c in selected)}) — každá krajina má vlastnú časť,\n"
+                  "   v nej témy (Diplomacia · Ekonomika a energetika · Ostatné); krajina bez udalostí: „bez udalostí“.\n"
+                  "   Udalosť týkajúcu sa viacerých krajín uveď raz a ostatné krajiny pri nej spomeň. Pri každej udalosti:")
+    else:
+        events = "2. **Udalosti podľa tém** (Diplomacia · Ekonomika a energetika · Ostatné), pri každej:"
+    return f"""Priprav prehľad {subject} za obdobie **{date_from:%d.%m.%Y} – {date_to:%d.%m.%Y}** ({days} {"deň" if days == 1 else "dni" if days < 5 else "dní"}).
 {focus}
 ## Čo do prehľadu patrí
 - diplomacia: návštevy, rokovania, telefonáty, listy a blahoželania ústavných činiteľov a ministrov,
   veľvyslanci (akreditácia, stretnutia), politické konzultácie, spoločné komisie
 - zmluvy, memorandá, dohody (aj pripravované)
-- ekonomika: obchod, investície, slovenské firmy v Alžírsku, veľtrhy a podnikateľské misie, energetika (plyn),
+- ekonomika: obchod, investície, slovenské firmy v krajine, veľtrhy a podnikateľské misie, energetika{" (plyn)" if only_dz else ""},
   doprava, zdravotníctvo, obranný priemysel
 - vzdelávanie, veda, kultúra, štipendiá, konzulárne a vízové veci
-- multilaterálne: keď sa **výslovne** spomína Slovensko alebo jeho postoj (EÚ, OSN, Palestína, Západná Sahara, energetika EÚ)
+- multilaterálne: keď sa **výslovne** spomína Slovensko alebo jeho postoj ({multilateral})
 
 ## Čo nepatrí
-- šport (aj keď hrá slovenský a alžírsky tím), reklamy, inzeráty, stránky bez obsahu
-- voľby alžírskej diaspóry (volebné obvody v zahraničí), kde je Slovensko len v zozname krajín
-- Slovensko len ako slovo bez súvisu s Alžírskom (napr. článok o Slovensku a inej krajine)
+- šport (aj keď hrá slovenský tím proti tímu z krajiny), reklamy, inzeráty, stránky bez obsahu
+- voľby diaspóry (volebné obvody v zahraničí), kde je Slovensko len v zozname krajín
+- Slovensko len ako slovo bez súvisu {partner} (napr. článok o Slovensku a inej krajine)
 - **okrajové zmienky** (Slovensko v zozname krajín na veľtrhu a pod.) — nevyhadzuj, daj ich do samostatnej sekcie
 
 ## Zdroje — použi oba
-1. **MCP DZ News** (táto aplikácia; zbiera Google News a stránky MZV Alžírska):
-   `list_articles(date_from="{date_from}", date_to="{date_to}")`, pri potrebe ďalšie strany (`offset`).
+1. **MCP DZ News** (táto aplikácia; zbiera Google News{" a stránky MZV Alžírska" if only_dz or many else ""}):
+   `list_articles(date_from="{date_from}", date_to="{date_to}", country="{code}")`, pri potrebe ďalšie strany (`offset`).
    Text cez `get_article`; ak `has_text` = false, stiahni `url` vlastným nástrojom na čítanie webu
-   a až keď to zlyhá, `fetch_article_page`. Arabské články majú francúzsky preklad (`text_fr`).
+   a až keď to zlyhá, `fetch_article_page`. Arabské články majú francúzsky preklad (`text_fr`).{all_note}{new_note}
 2. **Vlastné hľadanie na webe** — databáza nie je úplná. Hľadaj po francúzsky, arabsky a anglicky
-   kombinácie: [{sk}] × [{dz}]. Alžírske médiá: {sources}, mfa.gov.dz, embbratislava.mfa.gov.dz.
-   Slovenské zdroje: mzv.sk (aj Veľvyslanectvo SR v Alžíri), teraz.sk / TASR, vlada.gov.sk, prezident.sk,
+   kombinácie [{sk}] × výrazy krajiny:
+{_web_search_lines(selected, cfg)}
+   Slovenské zdroje: mzv.sk (aj {embassy}), teraz.sk / TASR, vlada.gov.sk, prezident.sk,
    SARIO. Berie sa len to, čo vyšlo v danom období.
 
 ## Výstup (po slovensky)
 1. **Zhrnutie** — 3–5 viet: najdôležitejšie udalosti obdobia; ak sa nič podstatné nestalo, povedz to.
-2. **Udalosti podľa tém** (Diplomacia · Ekonomika a energetika · Ostatné), pri každej:
+{events}
    dátum (dd.mm.rrrr) — 1–2 vety čo sa stalo — zdroj (doména, odkaz) — `[DB #id]` alebo `[web]`.
    Rovnakú udalosť z viacerých médií spoj do jednej položky so všetkými odkazmi.
 3. **Okrajové zmienky** — krátky zoznam.
@@ -214,29 +297,32 @@ def build_overview_prompt(dni: str = "7", zameranie: str = "") -> str:
 Uvádzaj len to, čo máš doložené zdrojom; pri neistote (dátum, kto, čo) to napíš. Nevymýšľaj odkazy."""
 
 
-@server.prompt(name="prehlad_sk_dz", title="Prehľad SK–DZ",
-               description="Prehľad vzťahov Slovensko–Alžírsko za posledné dni: DZ News + vlastné hľadanie na webe")
-def prehlad_sk_dz(dni: str = "7", zameranie: str = "") -> str:
+@server.prompt(name="prehlad_sk_dz", title="Prehľad SK–DZ a ďalšie krajiny",
+               description="Prehľad vzťahov Slovenska s Alžírskom (alebo Tuniskom, Nigerom, Mauritániou, Senegalom, "
+                           "prípadne všetkými) za posledné dni: DZ News + vlastné hľadanie na webe")
+def prehlad_sk_dz(dni: str = "7", zameranie: str = "", krajina: str = "") -> str:
     """Zadanie prehľadu.
 
     Args:
         dni: počet dní dozadu (predvolene 7)
         zameranie: voliteľné — napr. „ekonomika“, „návšteva ministra“, „plyn“
+        krajina: voliteľné — dz (predvolene), tn, ne, mr, sn alebo názov krajiny; all = všetky
     """
-    return build_overview_prompt(dni, zameranie)
+    return build_overview_prompt(dni, zameranie, krajina)
 
 
 @server.tool()
-def zadanie_prehladu(dni: int = 7, zameranie: str = "") -> str:
-    """Úplné zadanie prehľadu vzťahov Slovensko–Alžírsko (čo patrí/nepatrí, zdroje, formát výstupu).
+def zadanie_prehladu(dni: int = 7, zameranie: str = "", krajina: str = "") -> str:
+    """Úplné zadanie prehľadu vzťahov Slovenska so sledovanou krajinou (čo patrí/nepatrí, zdroje, formát výstupu).
 
     Zavolaj ako prvé, keď používateľ chce prehľad alebo súhrn za obdobie, a potom postupuj podľa neho.
 
     Args:
         dni: počet dní dozadu (predvolene 7)
-        zameranie: voliteľné — napr. „ekonomika“, „plyn“, „návšteva ministra“
+        zameranie: voliteľné — napr. „ekonomika“, „plyn“, „návšteva ministra“ (krajinu sem nepíš)
+        krajina: dz = Alžírsko (predvolene), tn = Tunisko, ne = Niger, mr = Mauritánia, sn = Senegal, all = všetky
     """
-    return build_overview_prompt(str(dni), zameranie)
+    return build_overview_prompt(str(dni), zameranie, krajina)
 
 
 # ── vzdialený režim (HTTP) ─────────────────────────────────────────────────────

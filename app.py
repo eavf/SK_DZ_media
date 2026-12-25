@@ -25,7 +25,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from config.config import get_db_engine, require, init_context, get_settings
 import config.config as _config_mod
 import countries
-from text_filters import TAMAZIGHT
+from text_filters import TAMAZIGHT, slovak_context_terms
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 load_dotenv()
@@ -201,7 +201,7 @@ def admin_required(f):
 
 # ---------------------------------------------------------------------------
 
-SLOVAK_TERMS = settings.search_terms.get("slovakia", [])
+SLOVAK_TERMS = slovak_context_terms(settings.search_terms.get("slovakia"))
 TERM_RE = re.compile(r"(" + "|".join(re.escape(t) for t in SLOVAK_TERMS) + r")", re.IGNORECASE)
 
 
@@ -2404,13 +2404,12 @@ def _compute_default_queries() -> dict:
     """Vráti dynamicky zostavené default query stringy (rovnaká logika ako search_flow_news)."""
     sk = settings.search_terms.get("slovakia", [])
     dz = settings.search_terms.get("algeria", [])
-    from search_flow_news import build_query_preferred
+    from search_flow_news import build_query, build_query_preferred
     sk_part = "(" + " OR ".join(sk) + ")" if sk else ""
     dz_part = "(" + " OR ".join(f'"{t}"' if " " in t else t for t in dz) + ")" if dz else ""
-    url_f = "-inurl:recherche -inurl:search -inurl:tag -inurl:tags -inurl:page"
     return {
         "q1": build_query_preferred(settings.preferred_domains) if settings.preferred_domains else "",
-        "q2": f"site:.dz {sk_part} {url_f}".strip(),
+        "q2": build_query(sk) if sk else "",
         "q3": f"{sk_part} {dz_part}".strip(),
     }
 
@@ -2511,7 +2510,7 @@ def _reload_search_terms():
     global SLOVAK_TERMS, TERM_RE
     _config_mod._CACHED = None
     new_settings = get_settings(force_reload=True)
-    SLOVAK_TERMS = new_settings.search_terms.get("slovakia", [])
+    SLOVAK_TERMS = slovak_context_terms(new_settings.search_terms.get("slovakia"))
     if SLOVAK_TERMS:
         TERM_RE = re.compile(
             r"(" + "|".join(re.escape(t) for t in SLOVAK_TERMS) + r")",

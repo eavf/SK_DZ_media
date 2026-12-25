@@ -28,7 +28,7 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 import logging
 
 from config.config import get_settings
-from text_filters import TAMAZIGHT, detect_language, find_bad_word, is_tamazight
+from text_filters import TAMAZIGHT, detect_language, find_bad_word, is_tamazight, slovak_context_terms
 
 s = get_settings()
 log = logging.getLogger("extract_articles")
@@ -337,7 +337,7 @@ def dspace_content_url(url: str, timeout: tuple[int, int] | None = None) -> str 
 def extract_text_from_pdf(content: bytes, url: str = "") -> str | None:
     try:
         doc = fitz.open(stream=content, filetype="pdf")
-        sk_terms = s.search_terms.get("slovakia", [])
+        sk_terms = slovak_context_terms(s.search_terms.get("slovakia"))
 
         all_pages = [page.get_text() for page in doc]
         doc.close()
@@ -636,7 +636,7 @@ def extract_candidate(item: CandidateArticle) -> ExtractionResult:
         result.commercial_word = find_bad_word(title_snippet, s.title_bad_words)
         result.is_commercial = result.commercial_word is not None
 
-        slovakia_terms = s.search_terms.get("slovakia", [])
+        slovakia_terms = slovak_context_terms(s.search_terms.get("slovakia"))
         combined_sk = "\n".join(filter(None, [item.title or "", item.snippet or "", text_out])).lower()
         if not any(t.lower() in combined_sk for t in slovakia_terms):
             result.no_slovak_context = True

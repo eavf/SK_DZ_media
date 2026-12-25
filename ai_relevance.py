@@ -75,7 +75,8 @@ SYSTEM_PROMPT = (
 )
 
 # výseky textu okolo zmienky o Slovensku (zmienka býva aj v poslednom odseku)
-SLOVAK_RE = re.compile(r"slovaqu|slovak|bratislav|سلوفاك|fico|فيتسو|blan[aá]r|بلانار", re.I)
+SLOVAK_RE = re.compile(r"slovaqu|slovak|bratislav|سلوفاك|fico|فيتسو|blan[aá]r|بلانار"
+                       r"|sluvak|ⵙⵍⵓⴱⴰⴽ|ⵙⵍⵓⴼⴰⴽ|ⴱⵔⴰⵜⵉⵙⵍⴰⴱⴰ", re.I)      # tamazight (text_filters.TAMAZIGHT_SLOVAK_TERMS)
 TEXT_HEAD_CHARS = 1500
 TEXT_WINDOW_CHARS = 500
 TEXT_MAX_WINDOWS = 6

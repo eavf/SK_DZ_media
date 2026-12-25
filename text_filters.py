@@ -102,6 +102,19 @@ def is_garbled_title(title: str | None, min_repeat: int = 15) -> bool:
     return False
 
 
+# Slovensko v tamazight (overené na aps.dz 12/2026): Sluvakya, asluvaki, Tasluvakit; tifinagh ⵙⵍⵓⴱⴰⴽⵢⴰ, ⴰⵙⵍⵓⴼⴰⴽⵉ,
+# Bratislava ⴱⵔⴰⵜⵉⵙⵍⴰⴱⴰ. SLOVAK_TERMS = začiatky slov na hľadanie v texte; Google hľadá celé slová,
+# preto má dopyt vlastné tvary (len Q2, search_flow_news.build_query — Google dlhý dopyt odreže).
+TAMAZIGHT_SLOVAK_TERMS = ("Sluvak", "ⵙⵍⵓⴱⴰⴽ", "ⵙⵍⵓⴼⴰⴽ", "ⴱⵔⴰⵜⵉⵙⵍⴰⴱⴰ")
+TAMAZIGHT_QUERY_TERMS = ("Sluvakya", "Tasluvakit", "ⵙⵍⵓⴱⴰⴽⵢⴰ", "ⴰⵙⵍⵓⴼⴰⴽⵉ")
+
+
+def slovak_context_terms(search_terms: Iterable[str] | None) -> list[str]:
+    """Výrazy na kontrolu slovenského kontextu: search_terms.json + tvary v tamazight."""
+    terms = list(search_terms or [])
+    return [*terms, *TAMAZIGHT_SLOVAK_TERMS] if terms else []
+
+
 def slovak_excerpt(text: str | None, pattern: re.Pattern, width: int = 180) -> str | None:
     """Úsek textu okolo prvej zmienky o Slovensku (± width znakov), na jeden riadok."""
     if not text:

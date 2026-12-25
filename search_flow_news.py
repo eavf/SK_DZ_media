@@ -11,7 +11,7 @@ from collections import Counter
 
 import logging
 from config.config import init_context, init_cli, require
-from text_filters import TAMAZIGHT, find_bad_word, is_tamazight
+from text_filters import TAMAZIGHT, TAMAZIGHT_QUERY_TERMS, find_bad_word, is_tamazight
 from search_mfa_gov import scrape_mfa
 import countries
 
@@ -94,9 +94,19 @@ def build_query_preferred(domains: set[str], day: date | None = None) -> str:
     return f"{_short_slovak_terms()} {build_site_or(preferred_group(domains, day))}"
 
 
-def build_query() -> str:
-    """Q2: celý alžírsky web (site:.dz)."""
-    return f"site:.dz {slovakia_terms()} {unwanted_url_filters()}"
+Q2_MAIN_TERMS = 6     # prvé výrazy zo search_terms.json (Slovensko, Bratislava); za nimi sú mená politikov
+
+
+def build_query(terms: list[str] | None = None) -> str:
+    """Q2: celý alžírsky web (site:.dz) vrátane tamazight.
+
+    Tamazight ide za hlavné výrazy a pred mená, aby pri odrezaní dopytu vypadli najprv mená. Skúška 12/2026
+    (when:30d): dopyt so 4 tvarmi navyše (176 znakov) vrátil 94 výsledkov namiesto 92, slovenské ostali.
+    """
+    terms = list(SLOVAKIA_TERMS if terms is None else terms)
+    if terms:
+        terms[Q2_MAIN_TERMS:Q2_MAIN_TERMS] = TAMAZIGHT_QUERY_TERMS
+    return f"site:.dz ({' OR '.join(terms)}) {unwanted_url_filters()}"
 
 def build_query_global() -> str:
     """Q3 fallback: globálne hľadanie článkov spomínajúcich oba štáty (bez site: obmedzenia)."""

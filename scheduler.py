@@ -125,8 +125,9 @@ _EMAIL_FILTER_SQL = """
 
 
 def _mentions_slovakia(*texts: str | None) -> bool:
-    """Spomína text Slovensko? (termíny zo search_terms.json, rovnako ako filter v extrakcii)"""
-    terms = [t.lower() for t in s.search_terms.get("slovakia", [])]
+    """Spomína text Slovensko? (rovnaké výrazy ako filter v extrakcii)"""
+    from text_filters import slovak_context_terms
+    terms = [t.lower() for t in slovak_context_terms(s.search_terms.get("slovakia"))]
     combined = " ".join(t for t in texts if t).lower()
     return any(term in combined for term in terms)
 

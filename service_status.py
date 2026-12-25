@@ -111,6 +111,15 @@ def check_ai_model(model: str) -> dict:
 
 def check_ai_fallback(provider) -> dict:
     """Kľúč a dostupnosť záložných modelov — bez otázky modelu, bezplatné denné limity sú nízke."""
+    from ai_fallback import used_today
+    usage = ""
+    if provider.daily_limit is not None:
+        if provider.daily_limit == 0:
+            return _res(OFF, "vypnutá (denný limit 0)")
+        used = used_today(provider)
+        usage = f", dotazy za 24 h: {used} z {provider.daily_limit}"
+        if used >= provider.daily_limit:
+            return _res(BAD, f"denný limit {provider.daily_limit} dotazov je vyčerpaný")
     headers = {"Authorization": f"Bearer {provider.api_key}"}
     if provider.is_openrouter:      # zoznam modelov je verejný, kľúč overí až /key
         requests.get(f"{provider.base_url}/key", headers=headers, timeout=HTTP_TIMEOUT).raise_for_status()
@@ -119,7 +128,7 @@ def check_ai_fallback(provider) -> dict:
     offered = {str(m.get("id")).removeprefix("models/") for m in r.json()["data"]}
     n = sum(m in offered for m in provider.models)
     return _res(OK if n == len(provider.models) else WARN if n else BAD,
-                f"kľúč platí, modely v ponuke: {n} z {len(provider.models)}")
+                f"kľúč platí, modely v ponuke: {n} z {len(provider.models)}{usage}")
 
 
 def check_translator() -> dict:

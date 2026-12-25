@@ -166,3 +166,83 @@ def test_waits_once_on_own_rate_limit(net, monkeypatch, key, retry_after, posts)
     with pytest.raises(requests.HTTPError):
         fb.ask_fallback([], lambda a: a)
     assert len(calls) == posts and slept == ([4.0] if posts == 2 else [])
+
+
+class TestDailyLimit:
+    @pytest.fixture
+    def groq(self, net, monkeypatch):
+        monkeypatch.setenv("AI_FALLBACK_API_KEY", "gsk_x")
+        return net
+
+    def test_groq_default_is_75_openrouter_unlimited(self, monkeypatch):
+        monkeypatch.setenv("AI_FALLBACK_API_KEY", "gsk_x")
+        monkeypatch.setenv("AI_FALLBACK2_API_KEY", "sk-or-y")
+        assert [p.daily_limit for p in fb.providers()] == [75, None]
+        monkeypatch.setenv("AI_FALLBACK_DAILY_LIMIT", "nezmysel")
+        assert fb.providers()[0].daily_limit == 75
+
+    def test_never_more_than_75_requests(self, groq):
+        n = groq(b1=503, b2=GOOD)           # každá otázka stojí 2 dotazy: počítajú sa oba modely aj zlyhania
+        for _ in range(60):
+            try:
+                fb.ask_fallback([], classify_ai._parse_answer)
+            except fb.DailyLimitReached:
+                pass
+        assert len(n.calls) == 75 and fb.used_today(fb.providers()[0]) == 75
+
+    def test_next_provider_takes_over(self, groq, monkeypatch):
+        monkeypatch.setenv("AI_FALLBACK_DAILY_LIMIT", "1")
+        monkeypatch.setenv("AI_FALLBACK2_API_KEY", "sk-or-y")
+        monkeypatch.setenv("AI_FALLBACK2_MODELS", "r1")
+        n = groq(b1=GOOD, b2=GOOD, r1=GOOD)
+        for _ in range(3):
+            fb.ask_fallback([], classify_ai._parse_answer)
+        assert n.models == ["b1", "r1", "r1"]
+
+    def test_retry_is_counted(self, groq, monkeypatch):
+        monkeypatch.setattr(fb.time, "sleep", lambda s: None)
+        r = requests.Response()
+        r.status_code = 429
+        r.headers["Retry-After"] = "1"
+        monkeypatch.setattr(requests, "post", lambda *a, **k: r)
+        with pytest.raises(requests.HTTPError):
+            fb._ask(fb.providers()[0], "b1", [])
+        assert fb.used_today(fb.providers()[0]) == 2
+
+    def test_window_is_24_hours(self, groq, monkeypatch):
+        monkeypatch.setenv("AI_FALLBACK_DAILY_LIMIT", "1")
+        p, now = fb.providers()[0], fb.time.time()
+        fb._reserve(p)
+        monkeypatch.setattr(fb.time, "time", lambda: now + 23 * 3600)
+        with pytest.raises(fb.DailyLimitReached):
+            fb._reserve(p)
+        monkeypatch.setattr(fb.time, "time", lambda: now + 24 * 3600 + 60)
+        fb._reserve(p)
+
+    def test_parallel_reservations(self, groq):
+        from concurrent.futures import ThreadPoolExecutor
+        p = fb.providers()[0]
+
+        def reserve(_):
+            try:
+                fb._reserve(p)
+                return 1
+            except fb.DailyLimitReached:
+                return 0
+        with ThreadPoolExecutor(16) as pool:
+            assert sum(pool.map(reserve, range(200))) == 75
+
+    @pytest.mark.parametrize("content", ["{poskoden", "[]", '{"Groq": "x"}'])
+    def test_broken_counter_blocks_instead_of_exceeding(self, groq, content):
+        fb._usage_path().write_text(content)
+        n = groq(b1=GOOD, b2=GOOD)
+        with pytest.raises(fb.DailyLimitReached):
+            fb.ask_fallback([], classify_ai._parse_answer)
+        assert n.calls == []
+
+    def test_unwritable_counter_sends_nothing(self, groq, monkeypatch, tmp_path):
+        monkeypatch.setattr(fb, "_usage_path", lambda: tmp_path / "neexistuje" / "x.json")
+        n = groq(b1=GOOD, b2=GOOD)
+        with pytest.raises(OSError):
+            fb.ask_fallback([], classify_ai._parse_answer)
+        assert n.calls == []

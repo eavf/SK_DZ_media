@@ -110,6 +110,14 @@ class TestFallback:
         self._net(monkeypatch, ["a:free", "b:free"], key_status=401)
         assert ss._timed_check(partial(ss.check_ai_fallback, self.P))["status"] == "bad"
 
+    @pytest.mark.parametrize("limit,used,status", [(75, 12, "ok"), (75, 75, "bad"), (0, 0, "off")])
+    def test_daily_limit(self, monkeypatch, limit, used, status):
+        self._net(monkeypatch, ["m"])
+        monkeypatch.setattr(ai_fallback, "used_today", lambda p: used)
+        res = ss.check_ai_fallback(ai_fallback.Provider("Groq", "k", "https://api.groq.com/openai/v1", ("m",), limit))
+        assert res["status"] == status
+        assert status != "ok" or "12 z 75" in res["detail"]
+
     def test_listed_separately(self, monkeypatch):
         def rows():
             return [(s["key"], s["name"]) for s in ss._services() if s["key"].startswith("ai_fallback")]

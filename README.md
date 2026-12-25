@@ -110,7 +110,7 @@ Key `.env` variables:
 | `AI_CLASSIFY_ENABLED / AI_CLASSIFY_DELAY` | Turn the AI filter off (`0`) / min. seconds between API calls (default `1.5`) |
 | `AI_RELEVANCE_ENABLED / AI_RELEVANCE_MODEL` | Turn the relevance suggestion off (`0`) / LLM model (default `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
 | `AI_RELEVANCE_SKIP_DOMAINS / AI_RELEVANCE_BATCH` | Domains that are not assessed (default `mfa.gov.dz`) / older articles assessed per run (default `20`) |
-| `AI_FALLBACK_API_KEY / AI_FALLBACK2_API_KEY` | 1st / 2nd free backup when the NVIDIA model fails: [Groq](https://console.groq.com/keys) or [OpenRouter](https://openrouter.ai/keys) key (empty = off); other providers also need `…_BASE_URL` and `…_MODELS` |
+| `AI_FALLBACK_API_KEY / AI_FALLBACK2_API_KEY` | 1st / 2nd free backup when the NVIDIA model fails: [Groq](https://console.groq.com/keys) or [OpenRouter](https://openrouter.ai/keys) key (empty = off); other providers also need `…_BASE_URL` and `…_MODELS`. `AI_FALLBACK_DAILY_LIMIT`: max. requests per 24 h (Groq default `75`) |
 | `SCHEDULE_TIME` | Time of the daily run, `HH:MM` in the `TZ` time zone (default `04:30`) |
 | `API_KEYS` | Comma-separated keys for the read-only API (empty = API disabled) |
 | `MCP_TOKENS / MCP_PORT` | Keys for the remote MCP server (default: `API_KEYS`) / port (default `5090`) |
@@ -488,7 +488,7 @@ Kľúčové premenné v `.env`:
 | `AI_CLASSIFY_ENABLED / AI_CLASSIFY_DELAY` | Vypnutie AI filtra (`0`) / min. sekúnd medzi volaniami API (default `1.5`) |
 | `AI_RELEVANCE_ENABLED / AI_RELEVANCE_MODEL` | Vypnutie návrhu relevancie (`0`) / LLM model (default `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
 | `AI_RELEVANCE_SKIP_DOMAINS / AI_RELEVANCE_BATCH` | Domény bez posudzovania (default `mfa.gov.dz`) / počet starších článkov posúdených za beh (default `20`) |
-| `AI_FALLBACK_API_KEY / AI_FALLBACK2_API_KEY` | 1. / 2. bezplatná záloha pri výpadku modelu NVIDIA: kľúč [Groq](https://console.groq.com/keys) alebo [OpenRouter](https://openrouter.ai/keys) (prázdne = vypnuté); iný poskytovateľ potrebuje aj `…_BASE_URL` a `…_MODELS` |
+| `AI_FALLBACK_API_KEY / AI_FALLBACK2_API_KEY` | 1. / 2. bezplatná záloha pri výpadku modelu NVIDIA: kľúč [Groq](https://console.groq.com/keys) alebo [OpenRouter](https://openrouter.ai/keys) (prázdne = vypnuté); iný poskytovateľ potrebuje aj `…_BASE_URL` a `…_MODELS`. `AI_FALLBACK_DAILY_LIMIT`: najviac dotazov za 24 h (Groq default `75`) |
 | `SCHEDULE_TIME` | Čas denného behu, `HH:MM` v časovom pásme `TZ` (default `04:30`) |
 | `API_KEYS` | Kľúče pre API len na čítanie, oddelené čiarkou (prázdne = API vypnuté) |
 | `MCP_TOKENS / MCP_PORT` | Kľúče vzdialeného MCP servera (default: `API_KEYS`) / port (default `5090`) |
@@ -868,7 +868,7 @@ Variables clés dans `.env` :
 | `AI_CLASSIFY_ENABLED / AI_CLASSIFY_DELAY` | Désactiver le filtre IA (`0`) / secondes min. entre appels API (par défaut `1.5`) |
 | `AI_RELEVANCE_ENABLED / AI_RELEVANCE_MODEL` | Désactiver la suggestion de pertinence (`0`) / modèle LLM (par défaut `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
 | `AI_RELEVANCE_SKIP_DOMAINS / AI_RELEVANCE_BATCH` | Domaines non évalués (par défaut `mfa.gov.dz`) / anciens articles évalués par exécution (par défaut `20`) |
-| `AI_FALLBACK_API_KEY / AI_FALLBACK2_API_KEY` | 1er / 2e secours gratuit si le modèle NVIDIA échoue : clé [Groq](https://console.groq.com/keys) ou [OpenRouter](https://openrouter.ai/keys) (vide = désactivé) ; un autre fournisseur nécessite aussi `…_BASE_URL` et `…_MODELS` |
+| `AI_FALLBACK_API_KEY / AI_FALLBACK2_API_KEY` | 1er / 2e secours gratuit si le modèle NVIDIA échoue : clé [Groq](https://console.groq.com/keys) ou [OpenRouter](https://openrouter.ai/keys) (vide = désactivé) ; un autre fournisseur nécessite aussi `…_BASE_URL` et `…_MODELS`. `AI_FALLBACK_DAILY_LIMIT` : max. de requêtes par 24 h (Groq par défaut `75`) |
 | `SCHEDULE_TIME` | Heure de l'exécution quotidienne, `HH:MM` dans le fuseau `TZ` (par défaut `04:30`) |
 | `API_KEYS` | Clés de l'API en lecture seule, séparées par des virgules (vide = API désactivée) |
 | `MCP_TOKENS / MCP_PORT` | Clés du serveur MCP distant (par défaut : `API_KEYS`) / port (par défaut `5090`) |
@@ -1154,7 +1154,7 @@ docker pull eavfeavf/dz-news:latest
 - **Model NVIDIA** pre AI filter športu, návrh relevancie aj preklad: `nvidia/nemotron-3.5-super-vl-120b-a12b` (`nemotron-3.5-bolt-e4b` neodpovedá, `nemotron-3-ultra-550b` vracia 404, `nemotron-3-super-120b` 410).
 - **AI filter športu** má vypnutý reasoning (`enable_thinking: false`), inak model vrátil prázdnu odpoveď.
 - **Dashboard – panel „Externé služby“** (pre prihlásených): stav SerpAPI vrátane zostatku, AI modelov, prekladača, SMTP a relé, odkedy výpadok trvá a kedy služba naposledy fungovala (`service_status.py`, `GET /services/status`). Výsledok platí 30 minút, tlačidlo „Skontrolovať teraz“ ho obnoví.
-- **Záloha AI** (`ai_fallback.py`): keď model NVIDIA zlyhá, článok posúdia bezplatné modely cez Groq a potom OpenRouter (`AI_FALLBACK_API_KEY`, `AI_FALLBACK2_API_KEY`). **Denný e-mail** upozorní na nefunkčné externé služby a dochádzajúci kredit SerpAPI.
+- **Záloha AI** (`ai_fallback.py`): keď model NVIDIA zlyhá, článok posúdia bezplatné modely cez Groq a potom OpenRouter (`AI_FALLBACK_API_KEY`, `AI_FALLBACK2_API_KEY`). Na Groq odíde najviac 75 dotazov za 24 h (`AI_FALLBACK_DAILY_LIMIT`). **Denný e-mail** upozorní na nefunkčné externé služby a dochádzajúci kredit SerpAPI.
 
 ### 2026-12-23
 - **README** zosúladené s kódom (roly, denný mail, dopyty Q1/Q2, AI návrh relevancie, API a MCP) a nové snímky aplikácie; doplnený súbor `LICENSE` (MIT). Z dokumentácie odstránené interné adresy.

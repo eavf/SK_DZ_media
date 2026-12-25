@@ -81,5 +81,6 @@ _cfg.configure_root_logging = _noop_configure_root_logging
 @pytest.fixture(autouse=True)
 def _no_ai_fallback(monkeypatch):
     for prefix in ("AI_FALLBACK", "AI_FALLBACK2"):
-        for name in ("API_KEY", "BASE_URL", "MODELS"):
+        for name in ("API_KEY", "BASE_URL", "MODELS", "DAILY_LIMIT"):
             monkeypatch.setenv(f"{prefix}_{name}", "")
+    (_TMP / "bundle" / "ai_usage.json").unlink(missing_ok=True)      # denné počítadlo

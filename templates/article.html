@@ -175,15 +175,12 @@
       </button>
     </form>
 
-    {% if is_tamazight %}
-    <span class="small">Tamazight (berberčina) – preklad nie je dostupný</span>
-    {% else %}
     <form method="post" action="/article/{{ r['id'] }}/translate">
-      <button type="submit" onclick="return confirm('Preložiť obsah AR→FR? Spotrebuje kredity.');">
-        {{ 'Preložiť znova (AR-FR)' if r['content_text_fr'] else 'Preložiť (AR-FR)' }}
+      <button type="submit" onclick="return confirm('{{ 'Preložiť z tamazight do francúzštiny? Orientačný AI preklad, trvá 1–2 minúty.' if is_tamazight else 'Preložiť obsah AR→FR? Spotrebuje kredity.' }}');">
+        {% set pair = 'tamazight-FR' if is_tamazight else 'AR-FR' %}
+        {{ 'Preložiť znova (' ~ pair ~ ')' if r['content_text_fr'] else 'Preložiť (' ~ pair ~ ')' }}
       </button>
     </form>
-    {% endif %}
     {% if r['content_text_fr'] or r['snippet_fr'] or r['title_fr'] %}
     <form method="post" action="/article/{{ r['id'] }}/delete_translation"
           onsubmit="return confirm('Zmazať preklad (title_fr, snippet_fr, content_text_fr)?');">

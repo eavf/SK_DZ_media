@@ -37,7 +37,7 @@ _AR_CHAR_RE = re.compile(r"[؀-ۿ]")
 _LETTER_RE = re.compile(r"[^\W\d_]")
 
 # Tamazight (berberčina): langdetect ju nepozná a hádže 'et'/'id', v arabskom písme 'ar' (12/2026, aps.dz/tamazight-*).
-# Prekladače ju nevedia (Azure ju nemá, LLM si preklad vymýšľa), preto sa neprekladá.
+# Bežné prekladače ju nemajú, prekladá ju LLM so slovníkom (translate_tamazight.py).
 TAMAZIGHT = "ber"
 _TAMAZIGHT_URL_RE = re.compile(r"//[^/]+/tamazight(?:-[a-z]+)?/", re.IGNORECASE)
 _TIFINAGH_RE = re.compile(r"[\u2D30-\u2D7F]")
@@ -62,9 +62,14 @@ def is_tamazight(text: str | None, url: str | None = None, sample_chars: int = 3
     return any(c in "ɣƔɛƐ" for c in marks) and len(marks) >= 2 and len(marks) / letters > 0.015
 
 
-def needs_fr_translation(language: str | None, lang_detected: str | None) -> bool:
-    """Prekladá sa len arabčina; tamazight zistený z textu alebo URL má prednosť pred jazykom z vyhľadávania."""
-    return lang_detected != TAMAZIGHT and (language or lang_detected) == "ar"
+def translation_source(language: str | None, lang_detected: str | None) -> str | None:
+    """Z čoho sa článok prekladá do francúzštiny: 'ar', 'ber' alebo None (neprekladá sa).
+
+    Tamazight zistený z textu alebo URL má prednosť pred jazykom z vyhľadávania (ten býva 'ar').
+    """
+    if TAMAZIGHT in (language, lang_detected):
+        return TAMAZIGHT
+    return "ar" if (language or lang_detected) == "ar" else None
 
 
 def detect_language(text: str | None, sample_chars: int = 3000) -> str | None:

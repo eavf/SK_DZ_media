@@ -1663,9 +1663,7 @@ def article_translate(article_id: int):
     if not row or not row[0]:
         flash("Článok nemá extrahovaný text — preklad nie je možný.", "warn")
         return redirect(url_for("article_detail", article_id=article_id))
-    if TAMAZIGHT in (row[6], row[7]):
-        flash("Článok je v tamazight (berberčina) — preklad pre tento jazyk nie je dostupný.", "warn")
-        return redirect(url_for("article_detail", article_id=article_id))
+    source = TAMAZIGHT if TAMAZIGHT in (row[6], row[7]) else "ar"
 
     api_key = settings.deepl_api_key
 
@@ -1682,9 +1680,8 @@ def article_translate(article_id: int):
         return redirect(url_for("article_detail", article_id=article_id))
 
     try:
-        from translate import translate_ar_fr
-        translated = translate_ar_fr(texts, api_key=api_key)
-        updates = dict(zip(keys, translated))
+        from translate import translate_fields
+        updates = translate_fields(texts, keys, source, api_key)
         updates["id"] = article_id
     except Exception as e:
         logger.error("Translation failed: id=%s, error=%s", article_id, e)
@@ -1695,7 +1692,10 @@ def article_translate(article_id: int):
     with engine.begin() as conn:
         conn.execute(text(f"UPDATE articles SET {set_clause} WHERE id = :id"), updates)
 
-    logger.info("Article translated AR→FR: id=%s", article_id)
+    logger.info("Article translated %s→FR: id=%s", source.upper(), article_id)
+    if source == TAMAZIGHT:
+        flash("Orientačný preklad z tamazight uložený (AI so slovníkom) — mená a fakty over v origináli.", "ok")
+        return redirect(url_for("article_detail", article_id=article_id))
     from translate import get_deepl_usage, get_translator_backend
     backend = get_translator_backend()
     usage = get_deepl_usage(api_key) if backend == "deepl" else None

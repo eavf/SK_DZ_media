@@ -24,6 +24,7 @@ Spustenie z lokálneho stroja proti produkčnej DB:
 from __future__ import annotations
 
 import argparse
+import os
 import logging
 import re
 import sys
@@ -40,8 +41,8 @@ from sqlalchemy import text
 
 from extract_articles_reworked import CandidateArticle, choose_published, extract_candidate, find_bad_path_marker
 from config.config import get_db_engine, init_cli, init_context
-from text_filters import needs_fr_translation
-from translate import translate_ar_fr
+from text_filters import translation_source
+from translate import translate_ar_fr, translate_fields
 from classify_ai import ClassificationStopped, classify_and_mark, classify_pending
 from ai_relevance import ai_relevance_batch, assess_and_save, assess_pending
 from countries import assign_many
@@ -132,12 +133,13 @@ def fetch_blocked(conn, limit: int) -> list[dict]:
 
 
 def translate_after_extraction(article_id: int, result, row: dict) -> bool:
-    """Preloží content_text (a title/snippet ak chýbajú) pre arabský článok.
+    """Preloží content_text (a title/snippet ak chýbajú) pre článok v arabčine alebo tamazight.
 
     Vracia False ak je vyčerpaný kredit prekladača (DeepL 456) — ďalšie preklady v behu nemajú zmysel.
     """
     api_key = s.deepl_api_key
-    if not needs_fr_translation(row.get("language"), result.lang_detected):
+    source = translation_source(row.get("language"), result.lang_detected)
+    if not source:
         return True
 
     texts, keys = [], []
@@ -152,14 +154,13 @@ def translate_after_extraction(article_id: int, result, row: dict) -> bool:
         return True
 
     try:
-        translated = translate_ar_fr(texts, api_key=api_key)
-        updates = dict(zip(keys, translated))
+        updates = translate_fields(texts, keys, source, api_key)
         updates["id"] = article_id
         set_clause = ", ".join(f"{k} = :{k}" for k in keys)
         engine = get_db_engine()
         with engine.begin() as conn:
             conn.execute(text(f"UPDATE articles SET {set_clause} WHERE id = :id"), updates)
-        logger.info("Preložené AR→FR: id=%s, polia=%s", article_id, keys)
+        logger.info("Preložené %s→FR: id=%s, polia=%s", source.upper(), article_id, keys)
     except Exception as e:
         logger.warning("Preklad zlyhal pre id=%s: %s", article_id, e)
         if getattr(getattr(e, "response", None), "status_code", None) == 456:
@@ -379,6 +380,44 @@ def translate_missing_titles(limit: int, dry_run: bool) -> int:
     return count
 
 
+TAMAZIGHT_BATCH = 5     # jeden článok ~1 min
+
+
+def translate_pending_tamazight(limit: int = TAMAZIGHT_BATCH) -> int:
+    """Dobehne preklad článkov v tamazight, pri ktorých model predtým neodpovedal (posledných RETRY_MAX_AGE_DAYS)."""
+    if not os.getenv("NVIDIA_API_KEY", "").strip():
+        return 0
+    engine = get_db_engine()
+    with engine.begin() as conn:
+        rows = conn.execute(text("""
+            SELECT id, title, snippet, title_fr, snippet_fr, content_text
+            FROM articles
+            WHERE 'ber' IN (COALESCE(lang_detected, ''), COALESCE(language, ''))
+              AND content_text IS NOT NULL AND content_text_fr IS NULL
+              AND deleted_at IS NULL AND COALESCE(relevance, 1) <> 0
+              AND first_seen_at >= NOW() - INTERVAL :max_age DAY
+            ORDER BY id DESC
+            LIMIT :limit
+        """), {"limit": limit, "max_age": RETRY_MAX_AGE_DAYS}).mappings().fetchall()
+    count = 0
+    for row in rows:
+        texts, keys = [row["content_text"]], ["content_text_fr"]
+        for col in ("title", "snippet"):
+            if row[col] and not row[f"{col}_fr"]:
+                texts.append(row[col]); keys.append(f"{col}_fr")
+        try:
+            updates = translate_fields(texts, keys, "ber")
+        except Exception as e:
+            logger.warning("Preklad tamazight zlyhal pre id=%s (%s) — skúsi sa v ďalšom behu.", row["id"], e)
+            break
+        set_clause = ", ".join(f"{k} = :{k}" for k in keys)
+        with engine.begin() as conn:
+            conn.execute(text(f"UPDATE articles SET {set_clause} WHERE id = :id"), {**updates, "id": row["id"]})
+        logger.info("Preložené BER→FR: id=%s, polia=%s", row["id"], keys)
+        count += 1
+    return count
+
+
 def main() -> int:
     init_cli("extract_bulk")  # logovanie do stderr + logs/ (inak sa INFO vrátane súhrnu nevypíše)
     p = argparse.ArgumentParser(description="Hromadná extrakcia článkov bez content_text.")
@@ -506,6 +545,8 @@ def main() -> int:
 
     translated = translate_missing_titles(args.limit, args.dry_run)
     logger.info("Preložených nadpisov: %s", translated)
+    if not args.dry_run:
+        logger.info("Dobehnutý preklad tamazight: %s", translate_pending_tamazight())
     return 0
 
 

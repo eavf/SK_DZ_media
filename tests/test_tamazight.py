@@ -5,14 +5,17 @@ from __future__ import annotations
 
 import dataclasses
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
 import extract_bulk
 import refetch_article
 import search_flow_news
+import translate
+import translate_tamazight
 from text_filters import (
-    TAMAZIGHT_QUERY_TERMS, TAMAZIGHT_SLOVAK_TERMS, detect_language, is_tamazight, needs_fr_translation,
+    TAMAZIGHT_QUERY_TERMS, TAMAZIGHT_SLOVAK_TERMS, detect_language, is_tamazight, translation_source,
     slovak_context_terms,
 )
 
@@ -42,17 +45,89 @@ def test_other_texts_are_not_tamazight(text, url):
     assert not is_tamazight(text, url)
 
 
-def test_only_arabic_is_translated():
-    assert needs_fr_translation("ar", None) and needs_fr_translation(None, "ar")
-    assert not needs_fr_translation("ar", "ber")      # jazyk z vyhľadávania bol odhadnutý ako arabčina
-    assert not needs_fr_translation("ber", None) and not needs_fr_translation("fr", None)
+def test_translation_source():
+    assert translation_source("ar", None) == "ar" == translation_source(None, "ar")
+    assert translation_source("ar", "ber") == "ber"      # jazyk z vyhľadávania bol odhadnutý ako arabčina
+    assert translation_source("ber", None) == "ber" and translation_source("fr", None) is None
 
 
-@pytest.mark.parametrize("module,func", [(extract_bulk, "translate_after_extraction"), (refetch_article, "_translate_if_arabic")])
-def test_translator_is_not_called(monkeypatch, module, func):
+@pytest.mark.parametrize("module,func", [(extract_bulk, "translate_after_extraction"), (refetch_article, "_translate_article")])
+def test_article_uses_tamazight_translator(monkeypatch, module, func):
+    conn = MagicMock()
+    engine = MagicMock()
+    engine.begin.return_value.__enter__.return_value = conn
     monkeypatch.setattr(module, "s", SimpleNamespace(deepl_api_key=""), raising=False)
-    monkeypatch.setattr(module, "translate_ar_fr", lambda *a, **k: pytest.fail("tamazight sa nemá prekladať"))
+    monkeypatch.setattr(module, "get_db_engine", lambda: engine)
+    monkeypatch.setattr(translate, "translate_ar_fr", lambda *a, **k: pytest.fail("arabský prekladač"))
+    monkeypatch.setattr(translate_tamazight, "translate_tamazight_fr", lambda texts: ["preklad"] * len(texts))
     getattr(module, func)(1, SimpleNamespace(lang_detected="ber", content_text=ARABIC_SCRIPT), {"language": "ar", "title": "x"})
+    saved = conn.execute.call_args[0][1]
+    assert saved == {"content_text_fr": f"[{translate_tamazight.NOTE}]\npreklad", "title_fr": "preklad", "id": 1}
+
+
+# ── Preklad ───────────────────────────────────────────────────────────────────
+
+def test_tifinagh_transliteration():
+    assert translate_tamazight.tifinagh_to_latin("ⵖⴻⵔ ⵙⵍⵓⴱⴰⴽⵢⴰ, ⴰⵏⴻⵖⵍⴰⴼ") == "ɣer slubakya, aneɣlaf"
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("ass n usinas deg Bratislava", "mardi deg Bratislava"),
+    ("Akras 16 Dujembeṛ 2026", "mercredi 16 décembre 2026"),
+    ("اس ن وسيناس ذڨ", "mardi ذڨ"),
+    ("Furar d asinasen", "Furar d asinasen"),
+])
+def test_dates_are_filled_in(text, expected):
+    assert translate_tamazight.fill_dates(text) == expected
+
+
+def test_missing_names_reported():
+    src = "ALGER - Yesselwi Mass Sofiane Chaib timlilit n Toumiat deg Beccaṛ"
+    assert translate_tamazight.missing_names(src, "M. Sofiane Chaib a présidé une réunion sur l'autoroute à Biskra") == ["Toumiat"]
+    assert translate_tamazight.missing_names(src, "M. Sofiane Chaib, réunion Toumiat - Béchar") == []
+
+
+@pytest.mark.parametrize("text,column", [(LATIN, "anetlay n uwanak"), (TIFINAGH, "anetlay n uwanak"), (ARABIC_SCRIPT, "اونتلاي ن واناك")])
+def test_prompt_has_glossary_for_script(monkeypatch, text, column):
+    seen = {}
+
+    def chat(system, body, *, model):
+        seen.update(system=system, body=body, model=model)
+        return "traduction"
+    monkeypatch.setattr(translate, "nvidia_chat", chat)
+    monkeypatch.delenv("TAMAZIGHT_TRANSLATE_MODEL", raising=False)
+    assert translate_tamazight.translate_tamazight_fr([text, ""]) == ["traduction", ""]
+    assert column in seen["system"] and seen["model"] == translate_tamazight.DEFAULT_MODEL
+    assert not any("\u2d30" <= c <= "\u2d7f" for c in seen["body"])
+
+
+@pytest.mark.parametrize("answer", ["", LATIN])
+def test_unusable_answer_raises(monkeypatch, answer):
+    monkeypatch.setattr(translate, "nvidia_chat", lambda *a, **k: answer)
+    with pytest.raises(RuntimeError):
+        translate_tamazight.translate_tamazight_fr([LATIN])
+
+
+def test_pending_translation_stops_on_failure(monkeypatch):
+    row = {"title": LATIN, "snippet": None, "title_fr": None, "snippet_fr": None, "content_text": LATIN}
+    conn = MagicMock()
+    conn.execute.return_value.mappings.return_value.fetchall.return_value = [{**row, "id": i} for i in (3, 2, 1)]
+    engine = MagicMock()
+    engine.begin.return_value.__enter__.return_value = conn
+    monkeypatch.setattr(extract_bulk, "get_db_engine", lambda: engine)
+    monkeypatch.setenv("NVIDIA_API_KEY", "x")
+    answers = iter([["a", "b"], RuntimeError("timeout")])
+
+    def fake(texts):
+        a = next(answers)
+        if isinstance(a, Exception):
+            raise a
+        return a
+    monkeypatch.setattr(translate_tamazight, "translate_tamazight_fr", fake)
+    assert extract_bulk.translate_pending_tamazight() == 1
+    assert conn.execute.call_args[0][1]["id"] == 3 and conn.execute.call_args[0][1]["title_fr"] == "b"
+    monkeypatch.setenv("NVIDIA_API_KEY", "")
+    assert extract_bulk.translate_pending_tamazight() == 0
 
 
 def test_search_marks_language():

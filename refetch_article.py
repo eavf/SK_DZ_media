@@ -18,8 +18,8 @@ from sqlalchemy import text
 # extract_articles_reworked konfiguruje root logging pri importe
 from extract_articles_reworked import CandidateArticle, choose_published, extract_candidate, search_date_from_text
 from config.config import get_db_engine, init_context
-from text_filters import needs_fr_translation
-from translate import translate_ar_fr
+from text_filters import translation_source
+from translate import translate_fields
 from classify_ai import classify_and_mark
 from ai_relevance import assess_and_save
 from countries import assign_many
@@ -159,7 +159,7 @@ def main() -> int:
         except Exception as e:
             logger.warning("AI relevancia preskočená pre id=%s: %s", article_id, e)
         if row.get("relevance") != 0:
-            _translate_if_arabic(article_id, result, row)
+            _translate_article(article_id, result, row)
         logger.info("OK: id=%s, chars=%s", article_id, result.extracted_chars)
         return 0
     else:
@@ -167,10 +167,11 @@ def main() -> int:
         return 1
 
 
-def _translate_if_arabic(article_id: int, result, row: dict) -> None:
-    """Preloží content_text (a title/snippet ak chýbajú) pre arabský článok."""
+def _translate_article(article_id: int, result, row: dict) -> None:
+    """Preloží content_text (a title/snippet ak chýbajú) pre článok v arabčine alebo tamazight."""
     api_key = s.deepl_api_key  # potrebný len pre backend deepl; ostatné backendy si kľúč čítajú samy
-    if not needs_fr_translation(row.get("language"), result.lang_detected):
+    source = translation_source(row.get("language"), result.lang_detected)
+    if not source:
         return
 
     texts, keys = [], []
@@ -185,14 +186,13 @@ def _translate_if_arabic(article_id: int, result, row: dict) -> None:
         return
 
     try:
-        translated = translate_ar_fr(texts, api_key=api_key)
-        updates = dict(zip(keys, translated))
+        updates = translate_fields(texts, keys, source, api_key)
         updates["id"] = article_id
         set_clause = ", ".join(f"{k} = :{k}" for k in keys)
         engine = get_db_engine()
         with engine.begin() as conn:
             conn.execute(text(f"UPDATE articles SET {set_clause} WHERE id = :id"), updates)
-        logger.info("Preložené AR→FR: id=%s, polia=%s", article_id, keys)
+        logger.info("Preložené %s→FR: id=%s, polia=%s", source.upper(), article_id, keys)
     except Exception as e:
         logger.warning("Preklad zlyhal pre id=%s: %s", article_id, e)
 

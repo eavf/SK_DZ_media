@@ -184,24 +184,29 @@ def _split_chunks(text: str, limit: int | None = None) -> list[str]:
 
 
 def _nvidia_call(text: str, source_lang: str, target_lang: str) -> str:
-    api_key = os.getenv("NVIDIA_API_KEY", "").strip()
-    if not api_key:
-        raise ValueError("TRANSLATOR_BACKEND=nvidia ale NVIDIA_API_KEY nie je nastavený")
-    base_url = (os.getenv("NVIDIA_BASE_URL", "").strip() or "https://integrate.api.nvidia.com/v1").rstrip("/")
     src = _LANG_NAMES.get(source_lang, source_lang)
     tgt = _LANG_NAMES.get(target_lang, target_lang)
+    return nvidia_chat(
+        f"Translate the user's {src} news text into {tgt}. Output only the translation, "
+        "keep line breaks and paragraphs, do not add notes or comments.",
+        text, model=nvidia_translate_model())
+
+
+def nvidia_chat(system: str, text: str, *, model: str) -> str:
+    """Jedno volanie LLM na preklad (aj pre translate_tamazight.py): opakuje 429/5xx, useknutá odpoveď = výnimka."""
+    api_key = os.getenv("NVIDIA_API_KEY", "").strip()
+    if not api_key:
+        raise ValueError("Preklad cez NVIDIA: NVIDIA_API_KEY nie je nastavený")
+    base_url = (os.getenv("NVIDIA_BASE_URL", "").strip() or "https://integrate.api.nvidia.com/v1").rstrip("/")
     payload = {
-        "model": nvidia_translate_model(),
+        "model": model,
         "messages": [
-            {"role": "system", "content": (
-                f"Translate the user's {src} news text into {tgt}. Output only the translation, "
-                "keep line breaks and paragraphs, do not add notes or comments."
-            )},
+            {"role": "system", "content": system},
             {"role": "user", "content": text},
         ],
         "temperature": 0,
         "max_tokens": 4096,
-        # Nemotron je reasoning model — bez vypnutia minie tokeny na premýšľanie a preklad je useknutý
+        # reasoning modely — bez vypnutia minú tokeny na premýšľanie a preklad je useknutý
         "chat_template_kwargs": {"enable_thinking": False},
     }
     for attempt in range(1, NVIDIA_MAX_RETRIES + 1):
@@ -294,3 +299,11 @@ def translate_ar_fr(texts: list[str], api_key: str = "") -> list[str]:
 
     logger.debug("Prekladám cez lokálny service (%s): %d textov", translator_url(), len(texts))
     return _local_translate(texts, "ar", "fr")
+
+
+def translate_fields(texts: list[str], keys: list[str], source: str, api_key: str = "") -> dict[str, str]:
+    """{stĺpec *_fr: preklad} podľa jazyka článku ('ar' zvolený prekladač, 'ber' LLM so slovníkom)."""
+    if source == "ber":
+        import translate_tamazight
+        return translate_tamazight.translate_fields(texts, keys)
+    return dict(zip(keys, translate_ar_fr(texts, api_key=api_key)))

@@ -147,7 +147,7 @@ def _azure_translate(texts: list[str], source_lang: str, target_lang: str) -> li
 
 # ── NVIDIA (LLM cez build.nvidia.com, OpenAI-kompatibilné API) ────────────────
 
-NVIDIA_DEFAULT_TRANSLATE_MODEL = "nvidia/nemotron-3-super-120b-a12b"
+NVIDIA_DEFAULT_TRANSLATE_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 NVIDIA_CHUNK_CHARS = 3000      # dlhé texty sa prekladajú po častiach (hranice odsekov)
 NVIDIA_TIMEOUT = 120
 NVIDIA_MAX_RETRIES = 3         # pri 429 / 5xx

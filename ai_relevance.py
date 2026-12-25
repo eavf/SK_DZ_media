@@ -12,11 +12,12 @@ Návrh NIKDY nemení `relevance` ani `deleted_at` — rozhoduje človek (zobraz�
 Posudzujú sa len aktívne, ručne neoznačené články s textom; domény z AI_RELEVANCE_SKIP_DOMAINS
 (default mfa.gov.dz vrátane emb*.mfa.gov.dz — extrahovaný text je tam menu webu, meranie 11/2026:
 zhoda 38 %) sa preskakujú. Mimo nich mal model Nemotron 3 Ultra zhodu 95 % s ručným označením
-(eval_ai_relevance.py, 232 článkov).
+(eval_ai_relevance.py, 232 článkov); súčasný Nemotron 3.5 Super VL 88 % (12/2026, 120 článkov; 94 % bez
+8 starších označení, ktoré odporujú pravidlám zadania).
 
 Premenné (.env):
   AI_RELEVANCE_ENABLED       1 (default) / 0
-  AI_RELEVANCE_MODEL         default nvidia/nemotron-3-ultra-550b-a55b
+  AI_RELEVANCE_MODEL         default nvidia/nemotron-3.5-super-vl-120b-a12b
   AI_RELEVANCE_SKIP_DOMAINS  čiarkou oddelené domény (aj subdomény), default mfa.gov.dz
   AI_RELEVANCE_BATCH         koľko starších článkov dobehne extract_bulk za beh (default 20; ~10–25 s/článok)
   NVIDIA_API_KEY, NVIDIA_BASE_URL, AI_CLASSIFY_DELAY — spoločné s classify_ai.py
@@ -44,7 +45,7 @@ from config.config import get_db_engine
 
 logger = logging.getLogger("ai_relevance")
 
-DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"
+DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 DEFAULT_SKIP_DOMAINS = "mfa.gov.dz"
 REQUEST_TIMEOUT = 120          # veľký model odpovedá ~5–15 s, občas dlhšie
 MAX_TOKENS = 1500              # niektoré modely premýšľajú aj s vypnutým premýšľaním

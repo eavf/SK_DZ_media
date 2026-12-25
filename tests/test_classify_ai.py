@@ -77,6 +77,12 @@ class TestClassifySport:
         user_msg = post.call_args.kwargs["json"]["messages"][1]["content"]
         assert len(user_msg) < classify_ai.MAX_TEXT_CHARS + 100
 
+    def test_reasoning_is_disabled(self, monkeypatch):
+        # reasoning model by inak minul max_tokens na premýšľanie a vrátil prázdnu odpoveď
+        post = _mock_response(monkeypatch, content='{"sport": false, "reason": ""}')
+        classify_sport("t", "c")
+        assert post.call_args.kwargs["json"]["chat_template_kwargs"] == {"enable_thinking": False}
+
 
 class TestConsecutiveFailures:
     def test_stops_after_max_failures(self, monkeypatch):

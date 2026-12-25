@@ -105,10 +105,10 @@ Key `.env` variables:
 | `FLASK_PORT` | Web server port (default: `5088`) |
 | `SMTP_HOST / SMTP_USER / SMTP_PASS / NOTIFY_TO` | Email notifications (optional) |
 | `NVIDIA_API_KEY` | NVIDIA API key for the AI sports filter and the AI relevance suggestion (optional — both are disabled without it) |
-| `NVIDIA_MODEL` | LLM model (default: `nvidia/nemotron-3.5-bolt-e4b`) |
-| `NVIDIA_TRANSLATE_MODEL` | LLM model for `TRANSLATOR_BACKEND=nvidia` (default: `nvidia/nemotron-3-super-120b-a12b`) |
+| `NVIDIA_MODEL` | LLM model (default: `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
+| `NVIDIA_TRANSLATE_MODEL` | LLM model for `TRANSLATOR_BACKEND=nvidia` (default: `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
 | `AI_CLASSIFY_ENABLED / AI_CLASSIFY_DELAY` | Turn the AI filter off (`0`) / min. seconds between API calls (default `1.5`) |
-| `AI_RELEVANCE_ENABLED / AI_RELEVANCE_MODEL` | Turn the relevance suggestion off (`0`) / LLM model (default `nvidia/nemotron-3-ultra-550b-a55b`) |
+| `AI_RELEVANCE_ENABLED / AI_RELEVANCE_MODEL` | Turn the relevance suggestion off (`0`) / LLM model (default `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
 | `AI_RELEVANCE_SKIP_DOMAINS / AI_RELEVANCE_BATCH` | Domains that are not assessed (default `mfa.gov.dz`) / older articles assessed per run (default `20`) |
 | `SCHEDULE_TIME` | Time of the daily run, `HH:MM` in the `TZ` time zone (default `04:30`) |
 | `API_KEYS` | Comma-separated keys for the read-only API (empty = API disabled) |
@@ -341,7 +341,7 @@ After the sports filter, `ai_relevance.py` asks an LLM (NVIDIA API) whether the 
 - It is **only a suggestion**: `relevance` and `deleted_at` never change, the user decides.
 - Each article is assessed once. Only active, unlabeled articles with text are assessed.
 - `mfa.gov.dz` is skipped, because the text extracted there is mostly site navigation.
-- Measured with `eval_ai_relevance.py` in November 2026: 95% agreement with manual labels outside `mfa.gov.dz`.
+- Measured with `eval_ai_relevance.py` in December 2026 (current model, balanced sample of 120 articles outside `mfa.gov.dz`): 88% agreement with manual labels; 94% without the 8 articles whose older label contradicts the prompt rules (diaspora elections, sport). The previous model reached 95% in November 2026.
 
 Requires migration `migrations/004_ai_relevance.sql`; without it the step is skipped. Older articles can be assessed with `python ai_relevance.py --apply --limit N` (dry-run without `--apply`).
 
@@ -482,10 +482,10 @@ Kľúčové premenné v `.env`:
 | `FLASK_PORT` | Port webservera (default: `5088`) |
 | `SMTP_HOST / SMTP_USER / SMTP_PASS / NOTIFY_TO` | Emailové notifikácie (voliteľné) |
 | `NVIDIA_API_KEY` | NVIDIA API kľúč pre AI filter športu a AI návrh relevancie (voliteľné — bez neho sú vypnuté) |
-| `NVIDIA_MODEL` | LLM model (default: `nvidia/nemotron-3.5-bolt-e4b`) |
-| `NVIDIA_TRANSLATE_MODEL` | LLM model pre `TRANSLATOR_BACKEND=nvidia` (default: `nvidia/nemotron-3-super-120b-a12b`) |
+| `NVIDIA_MODEL` | LLM model (default: `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
+| `NVIDIA_TRANSLATE_MODEL` | LLM model pre `TRANSLATOR_BACKEND=nvidia` (default: `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
 | `AI_CLASSIFY_ENABLED / AI_CLASSIFY_DELAY` | Vypnutie AI filtra (`0`) / min. sekúnd medzi volaniami API (default `1.5`) |
-| `AI_RELEVANCE_ENABLED / AI_RELEVANCE_MODEL` | Vypnutie návrhu relevancie (`0`) / LLM model (default `nvidia/nemotron-3-ultra-550b-a55b`) |
+| `AI_RELEVANCE_ENABLED / AI_RELEVANCE_MODEL` | Vypnutie návrhu relevancie (`0`) / LLM model (default `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
 | `AI_RELEVANCE_SKIP_DOMAINS / AI_RELEVANCE_BATCH` | Domény bez posudzovania (default `mfa.gov.dz`) / počet starších článkov posúdených za beh (default `20`) |
 | `SCHEDULE_TIME` | Čas denného behu, `HH:MM` v časovom pásme `TZ` (default `04:30`) |
 | `API_KEYS` | Kľúče pre API len na čítanie, oddelené čiarkou (prázdne = API vypnuté) |
@@ -718,7 +718,7 @@ Po filtri športu sa `ai_relevance.py` opýta LLM (NVIDIA API), či sa článok 
 - Je to **len návrh**: `relevance` ani `deleted_at` sa nikdy nemenia, rozhoduje používateľ.
 - Každý článok sa posudzuje raz. Posudzujú sa len aktívne, neoznačené články s textom.
 - `mfa.gov.dz` sa preskakuje, lebo extrahovaný text je tam väčšinou menu webu.
-- Meranie cez `eval_ai_relevance.py` v novembri 2026: 95 % zhoda s ručným označením mimo `mfa.gov.dz`.
+- Meranie cez `eval_ai_relevance.py` v decembri 2026 (súčasný model, vyvážená vzorka 120 článkov mimo `mfa.gov.dz`): 88 % zhoda s ručným označením; 94 % bez 8 článkov, ktorých staršie označenie odporuje pravidlám zadania (voľby diaspóry, šport). Predošlý model mal v novembri 2026 zhodu 95 %.
 
 Vyžaduje migráciu `migrations/004_ai_relevance.sql`; bez nej sa krok preskočí. Staršie články posúdi `python ai_relevance.py --apply --limit N` (bez `--apply` len skúšobný beh).
 
@@ -861,10 +861,10 @@ Variables clés dans `.env` :
 | `FLASK_PORT` | Port du serveur web (défaut : `5088`) |
 | `SMTP_HOST / SMTP_USER / SMTP_PASS / NOTIFY_TO` | Notifications e-mail (optionnel) |
 | `NVIDIA_API_KEY` | Clé API NVIDIA pour le filtre IA du sport et la suggestion de pertinence (optionnel — désactivés sans elle) |
-| `NVIDIA_MODEL` | Modèle LLM (par défaut : `nvidia/nemotron-3.5-bolt-e4b`) |
-| `NVIDIA_TRANSLATE_MODEL` | Modèle LLM pour `TRANSLATOR_BACKEND=nvidia` (par défaut : `nvidia/nemotron-3-super-120b-a12b`) |
+| `NVIDIA_MODEL` | Modèle LLM (par défaut : `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
+| `NVIDIA_TRANSLATE_MODEL` | Modèle LLM pour `TRANSLATOR_BACKEND=nvidia` (par défaut : `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
 | `AI_CLASSIFY_ENABLED / AI_CLASSIFY_DELAY` | Désactiver le filtre IA (`0`) / secondes min. entre appels API (par défaut `1.5`) |
-| `AI_RELEVANCE_ENABLED / AI_RELEVANCE_MODEL` | Désactiver la suggestion de pertinence (`0`) / modèle LLM (par défaut `nvidia/nemotron-3-ultra-550b-a55b`) |
+| `AI_RELEVANCE_ENABLED / AI_RELEVANCE_MODEL` | Désactiver la suggestion de pertinence (`0`) / modèle LLM (par défaut `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
 | `AI_RELEVANCE_SKIP_DOMAINS / AI_RELEVANCE_BATCH` | Domaines non évalués (par défaut `mfa.gov.dz`) / anciens articles évalués par exécution (par défaut `20`) |
 | `SCHEDULE_TIME` | Heure de l'exécution quotidienne, `HH:MM` dans le fuseau `TZ` (par défaut `04:30`) |
 | `API_KEYS` | Clés de l'API en lecture seule, séparées par des virgules (vide = API désactivée) |
@@ -1097,7 +1097,7 @@ Après le filtre du sport, `ai_relevance.py` demande à un LLM (API NVIDIA) si l
 - Ce n'est **qu'une suggestion** : `relevance` et `deleted_at` ne changent jamais, l'utilisateur décide.
 - Chaque article est évalué une seule fois. Seuls les articles actifs, non étiquetés et dotés d'un texte sont évalués.
 - `mfa.gov.dz` est ignoré, car le texte extrait y est surtout le menu du site.
-- Mesure avec `eval_ai_relevance.py` en novembre 2026 : 95 % de concordance avec l'étiquetage manuel hors `mfa.gov.dz`.
+- Mesure avec `eval_ai_relevance.py` en décembre 2026 (modèle actuel, échantillon équilibré de 120 articles hors `mfa.gov.dz`) : 88 % de concordance avec l'étiquetage manuel ; 94 % sans les 8 articles dont l'ancienne étiquette contredit les règles du prompt (élections de la diaspora, sport). Le modèle précédent atteignait 95 % en novembre 2026.
 
 Nécessite la migration `migrations/004_ai_relevance.sql` ; sans elle, l'étape est ignorée. Les anciens articles peuvent être évalués avec `python ai_relevance.py --apply --limit N` (simulation sans `--apply`).
 
@@ -1146,6 +1146,10 @@ docker pull eavfeavf/dz-news:latest
 ---
 
 ## Changelog
+
+### 2026-12-25
+- **Model NVIDIA** pre AI filter športu, návrh relevancie aj preklad: `nvidia/nemotron-3.5-super-vl-120b-a12b` (`nemotron-3.5-bolt-e4b` neodpovedá, `nemotron-3-ultra-550b` vracia 404, `nemotron-3-super-120b` 410).
+- **AI filter športu** má vypnutý reasoning (`enable_thinking: false`), inak model vrátil prázdnu odpoveď.
 
 ### 2026-12-23
 - **README** zosúladené s kódom (roly, denný mail, dopyty Q1/Q2, AI návrh relevancie, API a MCP) a nové snímky aplikácie; doplnený súbor `LICENSE` (MIT). Z dokumentácie odstránené interné adresy.

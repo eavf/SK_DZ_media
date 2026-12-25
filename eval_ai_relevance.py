@@ -34,7 +34,7 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 
-DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b"  # ako AI_RELEVANCE_MODEL; meranie 11/2026
+DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"  # ako AI_RELEVANCE_MODEL; meranie 12/2026
 DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
 REQUEST_TIMEOUT = 90
 

@@ -5,7 +5,7 @@ Používa NVIDIA API (build.nvidia.com), ktoré je OpenAI-kompatibilné.
 
 Konfigurácia (.env):
   - NVIDIA_API_KEY       — API kľúč z build.nvidia.com (bez kľúča je klasifikácia vypnutá)
-  - NVIDIA_MODEL         — model (default nvidia/nemotron-3.5-bolt-e4b)
+  - NVIDIA_MODEL         — model (default nvidia/nemotron-3.5-super-vl-120b-a12b)
   - NVIDIA_BASE_URL      — default https://integrate.api.nvidia.com/v1
   - AI_CLASSIFY_ENABLED  — 0 = vypnuté aj keď je kľúč nastavený (default 1)
   - AI_CLASSIFY_DELAY    — min. sekúnd medzi volaniami (default 1.5, free tier má rate limit)
@@ -52,7 +52,7 @@ def _api_key() -> str:
 
 
 def _model() -> str:
-    return os.getenv("NVIDIA_MODEL", "").strip() or "nvidia/nemotron-3.5-bolt-e4b"
+    return os.getenv("NVIDIA_MODEL", "").strip() or "nvidia/nemotron-3.5-super-vl-120b-a12b"
 
 
 def _base_url() -> str:
@@ -114,6 +114,8 @@ def classify_sport(title: str | None, content: str | None) -> tuple[bool, str]:
             ],
             "temperature": 0,
             "max_tokens": 80,
+            # reasoning modely (Nemotron) by inak minuli tokeny na premýšľanie a vrátili prázdnu odpoveď
+            "chat_template_kwargs": {"enable_thinking": False},
         },
         timeout=REQUEST_TIMEOUT,
     )

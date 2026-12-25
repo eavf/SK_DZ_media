@@ -23,7 +23,9 @@ from functools import wraps
 from flask import Blueprint, abort, jsonify, request
 from sqlalchemy import bindparam, text
 
+import countries
 from config.config import get_db_engine, get_settings
+from text_filters import COPY_CONTAINMENT, COPY_MIN_SHINGLES, shingles
 
 api = Blueprint("api", __name__, url_prefix="/api")
 
@@ -141,24 +143,13 @@ def _article_json(r, *, topics: list[str], include_text: bool, max_chars: int) -
 # úvodzovkami alebo dopísaným odsekom, takže presná kontrola content_hash ich nezachytí. Pre AI to znamená
 # čítať ten istý text viackrát → v zozname sa zlúčia: zostane najdlhšia verzia, ostatné sú v jej poli `copies`.
 
-SHINGLE_WORDS = 5          # dĺžka n-gramu slov
-COPY_MIN_SHINGLES = 150    # kratšie texty sa neporovnávajú (menu webu, prázdne stránky by splývali)
-COPY_CONTAINMENT = 0.8     # podiel n-gramov kratšieho textu, ktoré sú aj v dlhšom
-COPY_MAX_CHARS = 30000
-
-
-def _shingles(text: str | None) -> set[int]:
-    words = re.findall(r"\w+", (text or "")[:COPY_MAX_CHARS].lower())
-    return {hash(tuple(words[i:i + SHINGLE_WORDS])) for i in range(len(words) - SHINGLE_WORDS + 1)}
-
-
 def _is_pdf(r) -> bool:
     return any((u or "").lower().split("?")[0].endswith(".pdf") for u in (r.get("url"), r.get("final_url")))
 
 
 def group_copies(items: list) -> list:
     """items = [(row, topics)] → [(row, topics, [kópie row])]; zástupca = najdlhší text, poradie zachované."""
-    sh = [_shingles(r["content_text"]) for r, _ in items]
+    sh = [shingles(r["content_text"]) for r, _ in items]
     parent = list(range(len(items)))
 
     def find(i):
@@ -238,6 +229,11 @@ def list_articles():
     if [t for t in topics if t not in known_topics]:
         return _error(400, f"Neznáma téma (dostupné: {sorted(known_topics)})")
 
+    # predvolene len Alžírsko — klienti (MCP, prehľad SK–DZ) sa po pridaní ďalších krajín nezmenia
+    country = request.args.get("country", "").strip().lower() or countries.default_country()
+    if country not in (*countries.codes(), "all", "none"):
+        return _error(400, f"Neznáma krajina: {country} ({', '.join(countries.codes())}, all, none = nezaradené)")
+
     langs, sources = _csv_arg("lang"), _csv_arg("source")
     only_with_text = request.args.get("has_text", "").lower() in ("1", "true", "yes")
     include_text = request.args.get("include_text", "").lower() in ("1", "true", "yes")
@@ -265,6 +261,16 @@ def list_articles():
     if only_with_text:
         where.append("a.content_text IS NOT NULL")
 
+    with get_db_engine().connect() as conn:
+        with_countries = countries.countries_ready(conn)
+    if with_countries:
+        cond, cond_params = countries.country_sql(country)
+        if cond:
+            where.append(cond)
+            params.update(cond_params)
+    elif country not in (countries.default_country(), "all"):
+        return _error(503, "Krajiny ešte nie sú v databáze (migrácia 006)")
+
     stmt = text(_SELECT + " WHERE " + " AND ".join(where) + f" ORDER BY {date_col} DESC, a.id DESC")
     if stmt_params:
         stmt = stmt.bindparams(*stmt_params)
@@ -281,9 +287,13 @@ def list_articles():
 
     grouped = [(r, t, []) for r, t in items] if show_copies else group_copies(items)
     page = grouped[offset:offset + limit]
+    with get_db_engine().connect() as conn:
+        by_article = countries.countries_for(conn, [r["id"] for r, _, _ in page])
     articles = []
     for r, t, copies in page:
         a = _article_json(r, topics=t, include_text=include_text, max_chars=max_chars)
+        if with_countries:
+            a["countries"] = [c["code"] for c in by_article.get(r["id"], [])]
         if copies:
             a["copies"] = [_copy_json(c) for c in copies]
         articles.append(a)
@@ -291,7 +301,7 @@ def list_articles():
         "from": date_from.isoformat(),
         "to": date_to.isoformat(),
         "date_field": date_field,
-        "filters": {"relevance": relevance, "topic": topics, "lang": langs, "source": sources,
+        "filters": {"country": country, "relevance": relevance, "topic": topics, "lang": langs, "source": sources,
                     "has_text": only_with_text},
         "total": len(grouped),
         "copies_merged": len(items) - len(grouped),
@@ -378,6 +388,7 @@ def meta():
             GROUP BY s.domain ORDER BY n DESC LIMIT 50
         """)).fetchall()
     return jsonify({
+        "countries": [{"code": c, "name": n} for c, n in countries.names().items()],
         "topics": sorted(get_settings().topic_keywords),
         "relevance": list(_RELEVANCE_SQL) + ["all"],
         "languages": [{"lang": l, "count": n} for l, n in langs if l],
@@ -412,6 +423,7 @@ def openapi():
                     str_param("date_field", "found = kedy aplikácia článok našla (default), published = dátum publikácie",
                               enum=["found", "published"]),
                     str_param("relevance", "Čiarkou: relevant, unrated, irrelevant, all (default relevant,unrated)"),
+                    str_param("country", "Krajina: dz (default), tn, ne, mr, sn, all = všetky, none = nezaradené"),
                     str_param("topic", "Čiarkou: politics, economy, security"),
                     str_param("lang", "Čiarkou: ar, fr, en, ..."),
                     str_param("source", "Čiarkou: domény, napr. aps.dz"),

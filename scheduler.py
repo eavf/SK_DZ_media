@@ -237,6 +237,60 @@ def fetch_breakdown(run_ids: list[int], run_start: datetime) -> tuple[dict[str, 
     return new, reseen
 
 
+def _add_countries(engine, articles: list[dict]) -> None:
+    """Doplní článkom kľúč 'countries' (názvy krajín, [] = nezaradený). Bez migrácie 006 nič nepridá."""
+    from countries import countries_for, countries_ready
+    try:
+        with engine.begin() as conn:
+            if not countries_ready(conn):
+                return
+            by_id = countries_for(conn, [a["id"] for a in articles])
+    except Exception as e:
+        logger.warning("Krajiny do mailu nedostupné: %s", e)
+        return
+    for a in articles:
+        a["countries"] = [c["name"] for c in by_id.get(a["id"], [])]
+
+
+def group_by_country(articles: list[dict]) -> list[tuple[str | None, list[dict]]]:
+    """[(krajina, články)] v poradí z konfigurácie. Článok s viacerými krajinami je len pri prvej z nich.
+
+    Bez údajov o krajinách (migrácia 006 chýba) jedna skupina bez názvu — mail vyzerá ako predtým.
+    """
+    if not any("countries" in a for a in articles):
+        return [(None, articles)] if articles else []
+    from countries import names
+    groups: dict[str, list[dict]] = {}
+    for a in articles:
+        groups.setdefault((a.get("countries") or ["Nezaradené"])[0], []).append(a)
+    order = [*names().values(), "Nezaradené"]
+    return [(n, groups[n]) for n in order if n in groups]
+
+
+def _country_lines(articles: list[dict], render) -> list[str]:
+    """Riadky článkov po krajinách s nadpismi; číslovanie pokračuje cez celý zoznam."""
+    lines, i = [], 0
+    for name, items in group_by_country(articles):
+        if name:
+            lines += ([""] if lines else []) + [f"=== {name} ({len(items)}) ==="]
+        for a in items:
+            i += 1
+            lines += render(i, a)
+            if len(a.get("countries") or []) > 1:
+                lines.append(f"   krajiny: {', '.join(a['countries'])}")
+    return lines
+
+
+def _empty_countries(articles: list[dict]) -> str | None:
+    """„Bez nových článkov: Niger, Senegal“ — aby bolo jasné, že krajina nevypadla."""
+    if not any("countries" in a for a in articles):
+        return None
+    from countries import names
+    seen = {n for a in articles for n in a.get("countries") or []}
+    missing = [n for n in names().values() if n not in seen]
+    return f"Bez nových článkov: {', '.join(missing)}" if missing else None
+
+
 def fetch_reseen_articles(run_ids: list[int], run_start: datetime) -> list[dict]:
     """Vráti články z tohto behu, ktoré existovali pred spustením pipeline."""
     try:
@@ -248,7 +302,7 @@ def fetch_reseen_articles(run_ids: list[int], run_start: datetime) -> list[dict]
         params["run_start"] = run_start.strftime("%Y-%m-%d %H:%M:%S")
         with engine.begin() as conn:
             rows = conn.execute(text(f"""
-                SELECT COALESCE(a.title_fr, a.title) AS title, a.title AS orig_title, a.url, a.final_url,
+                SELECT a.id, COALESCE(a.title_fr, a.title) AS title, a.title AS orig_title, a.url, a.final_url,
                        COALESCE(a.lang_detected, a.language, '?') AS lang, {_ai_select(conn)},
                        CASE WHEN a.url LIKE '%.pdf' OR a.final_url LIKE '%.pdf' THEN a.content_text END AS pdf_text
                 FROM articles a
@@ -264,8 +318,9 @@ def fetch_reseen_articles(run_ids: list[int], run_start: datetime) -> list[dict]
             if not lang or lang == "?":
                 lang = _detect_lang(r["orig_title"])
             title, _ = _display_title_snippet(r["title"], None, r["url"], r["final_url"], r["pdf_text"])
-            result.append({"title": title, "url": r["url"], "lang": lang,
+            result.append({"id": r["id"], "title": title, "url": r["url"], "lang": lang,
                            "ai": _ai_line(r["ai_relevance"], r["ai_relevance_conf"], r["ai_relevance_reason"])})
+        _add_countries(engine, result)
         return result
     except Exception as e:
         logger.warning("Nepodarilo sa načítať znovu videné články: %s", e)
@@ -316,12 +371,14 @@ def fetch_todays_articles(run_ids: list[int], run_start: datetime) -> tuple[list
                 tr.get("title_fr") or title_fr or title, tr.get("snippet_fr") or snippet_fr or snippet,
                 url, final_url, pdf_text)
             (verified if has_text else unverified).append({
+                "id":      article_id,
                 "title":   shown_title,
                 "snippet": shown_snippet,
                 "url":     url,
                 "lang":    lang_detected,
                 "ai":      _ai_line(ai_rel, ai_conf, ai_reason),
             })
+        _add_countries(engine, verified + unverified)
         return verified, unverified
     except Exception as e:
         logger.warning("Nepodarilo sa načítať článkov: %s", e)
@@ -329,7 +386,7 @@ def fetch_todays_articles(run_ids: list[int], run_start: datetime) -> tuple[list
 
 
 def serpapi_errors(bundle_path=None) -> list[str]:
-    """Chyby SerpAPI z najnovšieho bundla (responses_raw.q1/q2/q3.error).
+    """Chyby SerpAPI z najnovšieho bundla (responses_raw.<dopyt>.error — Q1–Q3, Q4_<krajina>, Q5_<krajina>).
 
     search_flow_news pri chybe SerpAPI nezlyhá (dopyt len vráti 0 výsledkov) — bez tejto kontroly
     sa výpadok neprejaví (10/2026: Google prestal podporovať site: v tbm=nws, Q1/Q2 mesiac prázdne).
@@ -340,8 +397,7 @@ def serpapi_errors(bundle_path=None) -> list[str]:
         raw = json.loads(path.read_text(encoding="utf-8")).get("responses_raw") or {}
     except Exception as e:
         return [f"bundle sa nedá načítať ({path}): {e}"]
-    return [f"{q.upper()}: {(raw.get(q) or {}).get('error')}" for q in ("q1", "q2", "q3")
-            if (raw.get(q) or {}).get("error")]
+    return [f"{q.upper()}: {raw[q]['error']}" for q in sorted(raw) if (raw[q] or {}).get("error")]
 
 
 def service_problems() -> list[str]:
@@ -352,6 +408,15 @@ def service_problems() -> list[str]:
     except Exception as e:
         logger.warning("Stav externých služieb sa nepodarilo zistiť: %s", type(e).__name__)
         return []
+
+
+def _article_lines(i: int, a: dict, snippet: bool = False) -> list[str]:
+    lines = [f"{i}. [jazyk:{a['lang']}] {a['title'] or '(bez názvu)'}"]
+    if snippet and a.get("snippet"):
+        lines.append(f"   {a['snippet']}")
+    if a.get("ai"):
+        lines.append(f"   {a['ai']}")
+    return lines + [f"   {a['url']}"]
 
 
 def send_notification(
@@ -404,27 +469,18 @@ def send_notification(
             lines.extend(f"   {e}" for e in search_errors)
         if articles:
             lines.append("")
-            for i, a in enumerate(articles, 1):
-                lines.append(f"{i}. [jazyk:{a['lang']}] {a['title'] or '(bez názvu)'}")
-                if a["snippet"]:
-                    lines.append(f"   {a['snippet']}")
-                if a.get("ai"):
-                    lines.append(f"   {a['ai']}")
-                lines.append(f"   {a['url']}")
+            lines += _country_lines(articles, lambda i, a: _article_lines(i, a, snippet=True))
+        empty = _empty_countries((articles or []) + (unverified or []))
+        if empty:
+            lines += ["", empty]
         if unverified:
             lines.append("")
             lines.append(f"--- Neoverené – text sa nepodarilo stiahnuť, spomínajú Slovensko ({len(unverified)}) ---")
-            for i, a in enumerate(unverified, 1):
-                lines.append(f"{i}. [jazyk:{a['lang']}] {a['title'] or '(bez názvu)'}")
-                lines.append(f"   {a['url']}")
+            lines += _country_lines(unverified, lambda i, a: _article_lines(i, {**a, "ai": None}))
         if reseen:
             lines.append("")
             lines.append(f"--- Znovu videné články ({len(reseen)}) ---")
-            for i, a in enumerate(reseen, 1):
-                lines.append(f"{i}. [jazyk:{a['lang']}] {a['title'] or '(bez názvu)'}")
-                if a.get("ai"):
-                    lines.append(f"   {a['ai']}")
-                lines.append(f"   {a['url']}")
+            lines += _country_lines(reseen, _article_lines)
         body = "\n".join(lines)
 
     if service_errors:

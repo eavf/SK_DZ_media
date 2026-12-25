@@ -18,6 +18,7 @@ import logging
 from config.config import get_db_engine, init_context, init_cli
 from extract_articles_reworked import DROP_QUERY_KEYS, canonicalize_url, find_bad_path_marker, fit_canonical  # jedna definícia pre ingest aj extrakciu
 from translate import translate_ar_fr
+from countries import assign_many
 from text_filters import find_bad_word
 
 
@@ -732,6 +733,9 @@ def process_file(bundle_path: Path, *, use_clean: bool = True) -> tuple[int, int
 
             link_run_article(conn, run_id, article_id, c.query_id)
             linked += 1
+
+        # 7. krajina článku (podľa domény média / dopytu); po stiahnutí textu sa spresní v extract_bulk
+        assign_many(conn, sorted({i for i in article_id_map.values()}))
 
     logger.info(
         "Processed %s: candidates=%s deduped=%s inserted=%s updated=%s linked=%s run_id=%s",

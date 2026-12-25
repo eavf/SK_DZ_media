@@ -4,7 +4,7 @@ import time
 from urllib.parse import urlparse
 
 from serpapi import GoogleSearch
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import argparse
 from pathlib import Path
 from collections import Counter
@@ -13,6 +13,7 @@ import logging
 from config.config import init_context, init_cli, require
 from text_filters import find_bad_word
 from search_mfa_gov import scrape_mfa
+import countries
 
 # ----------------------------
 # CONFIG
@@ -85,6 +86,81 @@ def build_query(domains: set[str] | None = None) -> str:
 def build_query_global() -> str:
     """Q3 fallback: globálne hľadanie článkov spomínajúcich oba štáty (bez site: obmedzenia)."""
     return f"{slovakia_terms()} {algeria_terms()}"
+
+
+# ── ďalšie krajiny (config/countries.json) ────────────────────────────────────
+# Kvóta SerpAPI je spoločná (250/mesiac), preto len 2 dopyty na beh pre všetky krajiny spolu:
+#   Q4_<kód> vybrané médiá jednej krajiny (široké site:.tn vracia hlavne e-shopy a inzeráty)
+#   Q5_<kód> Slovensko + krajina bez obmedzenia webu (zahraničné médiá)
+# Krajiny sa denne striedajú, Q4 a Q5 majú v ten istý deň inú krajinu; okno 7 dní vynechané dni pokryje.
+#
+# Google News dlhý dopyt ticho odreže: 24 webov + výrazy na konci vrátilo len články o zlate (z "OR" ostalo
+# francúzske „or“; 12/2026). Preto slovenské výrazy PRVÉ a najviac MAX_* členov.
+
+OTHER_COUNTRIES_NUM = 30     # max. výsledkov z dopytu — viac by zaplnilo denný limit extrakcie
+MAX_SLOVAK_TERMS = 4
+MAX_MEDIA = 4
+MAX_COUNTRY_TERMS = 3
+
+
+def other_countries() -> list:
+    return [c for c in countries.all_countries() if c.code != "dz"]
+
+
+def _short_slovak_terms() -> str:
+    return "(" + " OR ".join(countries.slovak_terms()[:MAX_SLOVAK_TERMS]) + ")"
+
+
+def build_query_media(country) -> str:
+    """Q4: slovenské výrazy + vybrané médiá jednej krajiny."""
+    return f"{_short_slovak_terms()} {build_site_or(set(country.media[:MAX_MEDIA]))}"
+
+
+def build_query_country(country) -> str:
+    """Q5: slovenské výrazy + výrazy jednej krajiny (zahraničné médiá)."""
+    return f"{_short_slovak_terms()} ({' OR '.join(country.search_terms[:MAX_COUNTRY_TERMS])})"
+
+
+def countries_of_day(day: date | None = None) -> tuple | None:
+    """(krajina pre Q4, krajina pre Q5) v daný deň; posun o polovicu zoznamu → každá krajina ide každý 2. deň."""
+    lst = other_countries()
+    if not lst:
+        return None
+    n = (day or date.today()).toordinal()
+    return lst[n % len(lst)], lst[(n + len(lst) // 2) % len(lst)]
+
+
+def drop_skip_domains(results: dict) -> dict:
+    """Vyradí športové weby (skip_domains) z výsledkov Q4/Q5."""
+    skip = countries.skip_domains()
+    kept = [it for it in extract_news_items(results) if domain_of(it.get("link", "")) not in skip]
+    return {**results, "news_results": kept}
+
+
+def search_other_countries(run_dir: Path, *, when: str, hl: str, api_key: str) -> dict[str, dict]:
+    """Dopyty Q4 a Q5 → {qid: {query, raw, clean}}. Chyba nezastaví beh (Alžírsko už je hotové), ostane v 'error'."""
+    pair = countries_of_day()
+    if not pair:
+        return {}
+    c4, c5 = pair
+    plan = [(f"q4_{c4.code}", build_query_media(c4), c4.code), (f"q5_{c5.code}", build_query_country(c5), c5.code)]
+    out = {}
+    for qid, query, gl in plan:
+        time.sleep(1.0)
+        check_query_length(query, qid)
+        logger.info("[ostatné krajiny] %s: %s", qid.upper(), query)
+        try:
+            raw = serpapi_google_news_search(query=query, api_key=api_key, num=100, hl=hl, gl=gl, when=when)
+        except Exception as e:
+            # text výnimky z requests môže obsahovať URL s kľúčom
+            logger.error("SerpAPI call failed for %s: %s", qid.upper(), type(e).__name__)
+            raw = {"news_results": [], "error": f"volanie zlyhalo ({type(e).__name__})"}
+        clean = clean_news_results(drop_skip_domains(raw), limit=OTHER_COUNTRIES_NUM)
+        save_json(raw, run_dir / f"news_{qid}_raw.json")
+        save_json(clean, run_dir / f"news_{qid}_clean.json")
+        logger.info("%s: raw=%s, clean=%s", qid.upper(), len(extract_news_items(raw)), len(extract_news_items(clean)))
+        out[qid] = {"query": query, "raw": raw, "clean": clean}
+    return out
 
 
 _QUERY_WARN_LEN = 1500   # varovanie pri prekročení
@@ -537,6 +613,7 @@ def parse_args():
     ap.add_argument("--gl", default="dz")
     ap.add_argument("--num", type=int, default=20)
     ap.add_argument("--when", default="7d", help="napr. 1d, 7d, 30d (pôjde do query ako when:Xd)")
+    ap.add_argument("--only-dz", action="store_true", help="len Alžírsko (bez dopytov Q4/Q5 pre ostatné krajiny)")
     ap.add_argument("--run-id", default=None, help="ak nezadané, vygeneruje sa timestamp")
     return ap.parse_args()
 
@@ -775,10 +852,12 @@ def main() -> None:
         combined = rank_news_results(combined + mfa_items)
         save_json(mfa_response, run_dir / "news_mfa.json")
 
+    others = {} if args.only_dz else search_other_countries(run_dir, when=args.when, hl=hl, api_key=api_key)
+
     window_start, window_end = compute_window(args.when)
 
     fetched_at = datetime.fromtimestamp(ts)
-    for results in [q1_clean, q2_clean, q3_clean, mfa_response]:
+    for results in [q1_clean, q2_clean, q3_clean, mfa_response, *(o["clean"] for o in others.values())]:
         if results:
             items = results.get("news_results") or []
             _enrich_dates(items, fetched_at)
@@ -799,9 +878,11 @@ def main() -> None:
             "fallback_triggered": q3_raw is not None,
             "mfa_results": len(mfa_items),
         },
-        "queries": {"q1": q1, "q2": q2, "q3": q3},
-        "responses_raw": {"q1": q1_raw, "q2": q2_raw, "q3": q3_raw, "mfa": mfa_response},
-        "responses_clean": {"q1": q1_clean, "q2": q2_clean, "q3": q3_clean, "mfa": mfa_response},
+        "queries": {"q1": q1, "q2": q2, "q3": q3, **{q: o["query"] for q, o in others.items()}},
+        "responses_raw": {"q1": q1_raw, "q2": q2_raw, "q3": q3_raw, "mfa": mfa_response,
+                          **{q: o["raw"] for q, o in others.items()}},
+        "responses_clean": {"q1": q1_clean, "q2": q2_clean, "q3": q3_clean, "mfa": mfa_response,
+                            **{q: o["clean"] for q, o in others.items()}},
     }
 
     save_json(bundle, run_dir / "news_bundle.json")

@@ -1,0 +1,51 @@
+{
+  "_poznamka": "Sledované krajiny. Krajinu článku určuje médium, ktoré ho vydalo (tld, domains); terms (hviezdička = začiatok slova) sa použijú len pri zahraničných médiách. slovak_terms, search_terms a media = dopyty Q4/Q5 v search_flow_news.py — Google dlhý dopyt odreže (12/2026), preto najviac 4 slovenské výrazy, 4 médiá a 3 výrazy krajiny. Dakar a Rallye Dakar: nedávať samotné 'Dakar' (rally).",
+  "default": "dz",
+  "slovak_terms": ["Slovaquie", "slovaque", "Bratislava", "سلوفاكيا"],
+  "skip_domains": [
+    "canalplus.com", "livefoot.fr", "football-addict.com", "betclic.sn", "afrik-foot.com", "africafoot.com",
+    "lequipe.fr", "goal.com", "m.dongqiudi.com", "sportnewsafrica.com", "wiwsport.com"
+  ],
+  "countries": [
+    {
+      "code": "dz", "name": "Alžírsko", "tld": "dz",
+      "domains": [
+        "tsa-algerie.com", "elwatan.com", "echoroukonline.com", "algerie360.com", "observationalgerie.com",
+        "elbilad.net", "elkhabar.com", "ech-chaab.com", "annasronline.com", "el-massa.com", "elayem.news",
+        "ennaharonline.com", "almasdar-dz.com", "awras.com", "algeriepatriotique.com", "lecourrier-dalgerie.com",
+        "dzsport-live.com", "visa-algerie.com", "liberte-algerie.com", "lexpressiondz.com"
+      ],
+      "terms": ["algéri*", "algeri*", "الجزائر", "للجزائر", "جزائري"]
+    },
+    {
+      "code": "tn", "name": "Tunisko", "tld": "tn",
+      "media": ["lapresse.tn", "tap.info.tn", "mosaiquefm.net", "businessnews.com.tn"],
+      "domains": ["kapitalis.com", "webmanagercenter.com", "leaders.com.tn", "africanmanager.com", "webdo.tn",
+                  "tunisienumerique.com", "tunisie-tribune.com", "tuniscope.com", "nessma.tv", "espacemanager.com",
+                  "gnet.tn"],
+      "terms": ["tunisi*", "tunis", "تونس"],
+      "search_terms": ["Tunisie", "Tunisia", "تونس"]
+    },
+    {
+      "code": "ne", "name": "Niger", "tld": "ne",
+      "media": ["anp.ne", "lesahel.org", "actuniger.com", "airinfoagadez.com"],
+      "domains": ["nigerinter.com", "nigerdiaspora.net", "tamtaminfo.com"],
+      "terms": ["niger", "nigérien*", "nigerien*", "niamey", "النيجر", "للنيجر"],
+      "search_terms": ["Niger", "Niamey", "النيجر"]
+    },
+    {
+      "code": "mr", "name": "Mauritánia", "tld": "mr",
+      "media": ["ami.mr", "lequotidien.mr", "alakhbar.info", "saharamedias.net"],
+      "domains": ["cridem.org", "kassataya.com"],
+      "terms": ["mauritani*", "nouakchott", "موريتاني"],
+      "search_terms": ["Mauritanie", "Mauritania", "موريتانيا"]
+    },
+    {
+      "code": "sn", "name": "Senegal", "tld": "sn",
+      "media": ["aps.sn", "lesoleil.sn", "seneweb.com", "dakaractu.com"],
+      "domains": ["lequotidien.sn", "sudquotidien.sn", "senego.com", "pressafrik.com", "senenews.com"],
+      "terms": ["sénégal*", "senegal*", "السنغال", "للسنغال"],
+      "search_terms": ["Sénégal", "Senegal", "السنغال"]
+    }
+  ]
+}

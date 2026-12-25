@@ -43,6 +43,7 @@ from config.config import get_db_engine, init_cli, init_context
 from translate import translate_ar_fr
 from classify_ai import ClassificationStopped, classify_and_mark, classify_pending
 from ai_relevance import ai_relevance_batch, assess_and_save, assess_pending
+from countries import assign_many
 from source_relink import mark_content_duplicate, mark_url_duplicate, relink_source
 
 s, paths = init_context()
@@ -458,6 +459,11 @@ def main() -> int:
                 dup = mark_content_duplicate(conn, article_id)
             if dup and dup.deleted and dup.delete_id == article_id:
                 status = "duplicate"
+
+        # Krajina: až teraz je známa skutočná doména (google.com/goto) a text
+        if status not in ("duplicate", "soft_deleted"):
+            with engine.begin() as conn:
+                assign_many(conn, [article_id])
 
         # AI klasifikácia pred prekladom — športové články neprekladáme
         if status == "ok" and not ai_stopped:

@@ -80,3 +80,22 @@ def slovak_excerpt(text: str | None, pattern: re.Pattern, width: int = 180) -> s
     start, end = max(m.start() - width, 0), min(m.end() + width, len(text))
     snippet = " ".join(text[start:end].split())
     return ("…" if start else "") + snippet + ("…" if end < len(text) else "")
+
+
+# ── kópie: ten istý text s malými úpravami (preberanie článkov, aktualizované verzie) ──────────────
+
+SHINGLE_WORDS = 5          # dĺžka n-gramu slov
+COPY_MIN_SHINGLES = 150    # kratšie texty sa neporovnávajú (menu webu, prázdne stránky by splývali)
+COPY_CONTAINMENT = 0.8     # podiel n-gramov kratšieho textu, ktoré sú aj v dlhšom
+COPY_MAX_CHARS = 30000
+
+
+def shingles(text: str | None) -> set[int]:
+    words = re.findall(r"\w+", (text or "")[:COPY_MAX_CHARS].lower())
+    return {hash(tuple(words[i:i + SHINGLE_WORDS])) for i in range(len(words) - SHINGLE_WORDS + 1)}
+
+
+def is_copy(a: set[int], b: set[int]) -> bool:
+    """Kratší text (≥ COPY_MIN_SHINGLES n-gramov) je aspoň z COPY_CONTAINMENT obsiahnutý v dlhšom."""
+    small, big = sorted((a, b), key=len)
+    return len(small) >= COPY_MIN_SHINGLES and len(small & big) >= COPY_CONTAINMENT * len(small)

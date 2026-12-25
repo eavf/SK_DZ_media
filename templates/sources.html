@@ -65,6 +65,7 @@
       <tr>
         <th>Doména</th>
         <th>Dôvod / poznámka</th>
+        {% if with_countries %}<th style="width:170px" title="Krajina média určuje krajinu jeho článkov">Krajina</th>{% endif %}
         <th style="width:110px">Mute</th>
         <th style="width:90px">Ušetrené</th>
         <th style="width:90px">Celkom</th>
@@ -95,6 +96,19 @@
             <button type="submit">Uložiť</button>
           </form>
         </td>
+
+        {% if with_countries %}
+        <td>
+          <form method="post" action="/source/country/{{ s.id }}" style="margin:0">
+            <select name="country" onchange="this.form.submit()" aria-label="Krajina média {{ s.domain }}">
+              <option value="">auto: {{ country_names.get(s.country_auto, 'zahraničné') }}</option>
+              {% for code, name in country_names.items() %}
+                <option value="{{ code }}" {% if s.country == code %}selected{% endif %}>{{ name }}</option>
+              {% endfor %}
+            </select>
+          </form>
+        </td>
+        {% endif %}
 
         <td>
           {% if s.is_avoided %}

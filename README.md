@@ -232,7 +232,7 @@ python setup_db.py
 
 This script creates the database, all tables, and prompts you to create the first admin account interactively.
 
-The base schema does not include the columns from migrations `004_ai_relevance.sql` (AI relevance suggestion) and `005_user_password_change.sql` (forced password change). On a new installation, run both files as well.
+The base schema does not include the columns from migrations `004_ai_relevance.sql` (AI relevance suggestion), `005_user_password_change.sql` (forced password change) and `006_countries.sql` (article countries). On a new installation, run these files as well.
 
 To add more users afterwards:
 
@@ -242,7 +242,7 @@ python create_admin.py --role power    # power user
 python create_admin.py --role user     # regular user
 ```
 
-> **Existing installations:** `migrations/000_init_schema.sql` and the migration files `001`–`005` remain available for manual use or upgrading older deployments. Run a migration before deploying the code that needs it.
+> **Existing installations:** `migrations/000_init_schema.sql` and the migration files `001`–`006` remain available for manual use or upgrading older deployments. Run a migration before deploying the code that needs it.
 
 ### Article date resolution
 
@@ -610,7 +610,7 @@ python setup_db.py
 
 Skript vytvorí databázu, všetky tabuľky a interaktívne vytvorí prvého admin používateľa.
 
-Základná schéma neobsahuje stĺpce z migrácií `004_ai_relevance.sql` (AI návrh relevancie) a `005_user_password_change.sql` (vynútená zmena hesla). Pri novej inštalácii spustite aj tieto dva súbory.
+Základná schéma neobsahuje stĺpce z migrácií `004_ai_relevance.sql` (AI návrh relevancie), `005_user_password_change.sql` (vynútená zmena hesla) a `006_countries.sql` (krajiny článkov). Pri novej inštalácii spustite aj tieto súbory.
 
 Pre pridanie ďalších používateľov:
 
@@ -620,7 +620,7 @@ python create_admin.py --role power    # power user
 python create_admin.py --role user     # bežný používateľ
 ```
 
-> **Existujúce inštalácie:** `migrations/000_init_schema.sql` a migrácie `001`–`005` sú naďalej k dispozícii na manuálne použitie alebo upgrade starších nasadení. Migráciu spustite pred nasadením kódu, ktorý ju potrebuje.
+> **Existujúce inštalácie:** `migrations/000_init_schema.sql` a migrácie `001`–`006` sú naďalej k dispozícii na manuálne použitie alebo upgrade starších nasadení. Migráciu spustite pred nasadením kódu, ktorý ju potrebuje.
 
 ### Určovanie dátumu článku
 

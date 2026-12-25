@@ -96,6 +96,28 @@
     </div>
     {% endif %}
 
+    {% if with_countries %}
+    <div class="row"><div class="k">Krajina</div>
+      <div class="v">
+        {% for c in article_countries %}<span class="pill ok" title="{{ basis_labels.get(c.basis, c.basis) }}">{{ c.name }}</span> {% else %}nezaradené{% endfor %}
+        {% if article_countries %}<span style="opacity:.6;font-size:12px">({{ basis_labels.get(article_countries[0].basis, article_countries[0].basis) }})</span>{% endif %}
+        {% if current_user.is_authenticated and current_user.has_role('power') %}
+        <details>
+          <summary style="cursor:pointer;opacity:.6;font-size:12px;user-select:none">zmeniť ▾</summary>
+          <form method="post" action="/article/{{ r['id'] }}/countries" style="margin-top:6px">
+            {% set chosen = article_countries | map(attribute='code') | list %}
+            {% for code, name in country_names.items() %}
+              <label style="margin-right:12px;white-space:nowrap"><input type="checkbox" name="countries" value="{{ code }}" {% if code in chosen %}checked{% endif %}> {{ name }}</label>
+            {% endfor %}
+            <button type="submit">Uložiť</button>
+            <div class="small">Bez výberu sa krajina určí automaticky podľa média.</div>
+          </form>
+        </details>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+
     <div class="row"><div class="k">Source notes</div><div class="v">{{ r["source_notes"] or "-" }}</div></div>
 
     <div class="row"><div class="k">Ingest</div>

@@ -37,6 +37,11 @@ a:hover{ text-decoration:underline }
 .topbar-sep{ width:1px; height:18px; background:var(--line); flex-shrink:0; margin:0 2px; }
 .adminbar{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:12px; padding:6px 10px; border-radius:10px; background:rgba(255,255,255,.03); border:1px solid var(--line); }
 
+.countrybar{ display:flex; gap:4px; flex-wrap:wrap; margin-bottom:12px; padding:4px; border-radius:12px; background:var(--card); border:1px solid var(--line); }
+.countrybar a{ padding:6px 14px; border-radius:9px; color:var(--muted); font-weight:600; font-size:14px }
+.countrybar a:hover{ background:var(--btn); color:var(--text); text-decoration:none }
+.countrybar a.active{ background:var(--btn2); color:var(--text) }
+
 .pill{
   font-size:12px;
   padding:4px 10px;

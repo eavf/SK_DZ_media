@@ -21,6 +21,7 @@ from config.config import get_db_engine, init_context
 from translate import translate_ar_fr
 from classify_ai import classify_and_mark
 from ai_relevance import assess_and_save
+from countries import assign_many
 from source_relink import mark_content_duplicate, mark_url_duplicate, relink_source
 
 s, paths = init_context()
@@ -94,6 +95,7 @@ def save_extraction(article_id: int, result, *, delete_duplicates: bool = True):
             "id":                  article_id,
         })
         relink_source(conn, article_id, result.final_url)
+        assign_many(conn, [article_id])
         return mark_url_duplicate(conn, article_id) if delete_duplicates else None
 
 

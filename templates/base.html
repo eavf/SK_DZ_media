@@ -72,6 +72,15 @@
     </div>
     {% endif %}
 
+    {% set tabs = country_tabs() %}
+    {% if tabs %}
+    <nav class="countrybar" aria-label="Krajina">
+      {% for t in tabs %}
+        <a href="{{ t.url }}" class="{% if t.active %}active{% endif %}" {% if t.active %}aria-current="page"{% endif %}>{{ t.name }}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
+
     {% block content %}{% endblock %}
 
     <div class="small" style="margin:24px 0 8px;text-align:center;opacity:.6">

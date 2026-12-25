@@ -9,13 +9,13 @@ import uuid
 from datetime import datetime, timedelta
 import subprocess
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 import logging
 from logging.handlers import RotatingFileHandler
 
 from functools import wraps
 
-from flask import Flask, render_template, request, redirect, url_for, send_file, abort, flash
+from flask import Flask, render_template, request, redirect, url_for, send_file, abort, flash, session, g
 from flask_login import LoginManager, UserMixin, login_user, logout_user, current_user
 from dotenv import load_dotenv
 from sqlalchemy import text, bindparam
@@ -24,6 +24,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from config.config import get_db_engine, require, init_context, get_settings
 import config.config as _config_mod
+import countries
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 load_dotenv()
@@ -203,6 +204,59 @@ SLOVAK_TERMS = settings.search_terms.get("slovakia", [])
 TERM_RE = re.compile(r"(" + "|".join(re.escape(t) for t in SLOVAK_TERMS) + r")", re.IGNORECASE)
 
 
+# ── krajiny (countries.py, migrácia 006) ─────────────────────────────────────
+# Zvolená krajina sa pamätá v session; parameter `c` ju prepne (prepínač pod horným menu, base.html).
+# Hodnoty: kód krajiny | 'all' všetky | 'none' nezaradené.
+
+COUNTRY_PAGES = {"/", "/browse", "/stats"}     # stránky, na ktorých prepínač filtruje
+
+
+def selected_country() -> str:
+    valid = {*countries.codes(), "all", "none"}
+    c = request.values.get("c")
+    if c in valid:
+        if request.path in COUNTRY_PAGES:      # export celej DB (c=all) prepínač nemení
+            session["country"] = c
+        return c
+    c = session.get("country")
+    return c if c in valid else countries.default_country()
+
+
+def country_filter(conn, alias: str = "a") -> tuple[str, dict]:
+    """(' AND …', parametre) pre zvolenú krajinu; prázdne bez migrácie alebo pri 'all'."""
+    if not countries.countries_ready(conn):
+        return "", {}
+    cond, params = countries.country_sql(selected_country(), alias)
+    return (f" AND {cond}" if cond else ""), params
+
+
+@app.context_processor
+def inject_country_tabs():
+    def country_tabs() -> list[dict]:
+        if request.path not in COUNTRY_PAGES:
+            return []
+        try:
+            with get_db_engine().begin() as conn:
+                if not countries.countries_ready(conn):
+                    return []
+                unassigned = conn.execute(text(f"""
+                    SELECT COUNT(*) FROM articles a JOIN sources s ON s.id = a.source_id
+                    WHERE a.deleted_at IS NULL AND s.is_avoided = 0 AND {countries.country_sql("none")[0]}
+                """)).scalar()
+        except Exception:
+            logger.exception("Prepínač krajín sa nepodarilo načítať")
+            return []
+        active = g.get("country_active") or selected_country()
+        tabs = [(c, n) for c, n in countries.names().items()] + [("all", "Všetky")]
+        if unassigned or active == "none":
+            tabs.append(("none", f"Nezaradené ({unassigned})"))
+        # run/rstate: zoznam z runu je naprieč krajinami, prepnutie krajiny ho opúšťa
+        keep = [(k, v) for k, v in request.args.items() if k not in ("c", "run", "rstate")]
+        return [{"code": c, "name": n, "active": c == active,
+                 "url": f"{request.path}?{urlencode([*keep, ('c', c)])}"} for c, n in tabs]
+    return {"country_tabs": country_tabs}
+
+
 BUNDLE_GLOB = "news_bundle*.json"   # news_bundle.json (v run podadresároch)
 PYTHON_BIN = sys.executable
 
@@ -353,7 +407,7 @@ def parse_run_filter(run: str | None, rstate: str | None) -> tuple[str | None, s
 
 def build_filters(days: int, extraction: str, only_slovak: bool, relevance: str, include_deleted: bool, include_avoided: bool,
                   only_ai_sport: bool = False, run: str | None = None, run_state: str | None = None,
-                  extract_state: str | None = None, ai_relevance: str | None = None):
+                  extract_state: str | None = None, ai_relevance: str | None = None, country: str | None = None):
     """
     Zostaví WHERE klauzulu pre browse/export.
 
@@ -366,6 +420,7 @@ def build_filters(days: int, extraction: str, only_slovak: bool, relevance: str,
     run_state:       new | extracted | errors | pending | removed — ako stĺpce na stránke Process
     extract_state:   pending | failed — ako „Čaká na extrakciu“ / „Neúspešná extrakcia“ na úvodnej stránke
     ai_relevance:    '1' | '0' | 'none' — AI návrh relevancie (ai_relevance.py); None = bez filtra
+    country:         kód krajiny | 'none' nezaradené | 'all' / None = bez filtra (countries.py)
 
     Tlačítká na browse.html:
       Reset        — days=0, extraction=all, rel=1_or_null, del=0, av=0  (default pri /browse)
@@ -402,6 +457,11 @@ def build_filters(days: int, extraction: str, only_slovak: bool, relevance: str,
     if ai_relevance in AI_RELEVANCE_FILTERS:
         where.append(AI_RELEVANCE_FILTERS[ai_relevance])
 
+    country_cond, country_params = countries.country_sql(country)
+    if country_cond:
+        where.append(country_cond)
+        params.update(country_params)
+
     if extraction == "unextracted":
         where.append("a.content_text IS NULL")
     elif extraction == "ok":
@@ -436,10 +496,10 @@ def build_filters(days: int, extraction: str, only_slovak: bool, relevance: str,
 
 def browse_q_from_request():
     """
-    Vytiahne len browse filtre (days/extraction/sk/rel/del/av/run/rstate) z requestu.
+    Vytiahne len browse filtre (days/extraction/sk/rel/del/av/run/rstate/c) z requestu.
     Funguje pre GET aj POST, lebo request.values = args + form.
     """
-    allowed = {"days", "extraction", "sk", "rel", "del", "av", "run", "rstate", "state", "ai"}
+    allowed = {"days", "extraction", "sk", "rel", "del", "av", "run", "rstate", "state", "ai", "c"}
     q = request.values.to_dict(flat=True)
     return {k: v for k, v in q.items() if k in allowed}
 
@@ -503,12 +563,15 @@ def dashboard():
         # zdroje (voliteľne – ak máš tabuľku sources)
         sources_count = conn.execute(text("SELECT COUNT(*) FROM sources")).scalar()
 
+        # čísla článkov sú za zvolenú krajinu (rovnako filtruje aj /browse, kam vedú odkazy)
+        c_sql, c_params = country_filter(conn)
+
         # nájdené za 24h (podľa last_seen_at)
-        found_24h = conn.execute(text("""
-            SELECT COUNT(*) FROM articles
-            WHERE last_seen_at >= (NOW() - INTERVAL 1 DAY)
-              AND deleted_at IS NULL
-        """)).scalar()
+        found_24h = conn.execute(text(f"""
+            SELECT COUNT(*) FROM articles a
+            WHERE a.last_seen_at >= (NOW() - INTERVAL 1 DAY)
+              AND a.deleted_at IS NULL{c_sql}
+        """), c_params).scalar()
 
         # Aktívne články bez textu z neskrytých zdrojov — rovnaké pravidlá ako extract_bulk.fetch_pending:
         #   pending = ešte nestiahnuté + prechodné chyby (denný beh ich spracuje / zopakuje)
@@ -523,8 +586,8 @@ def dashboard():
             FROM articles a
             JOIN sources s ON s.id = a.source_id
             WHERE a.deleted_at IS NULL
-              AND s.is_avoided = 0
-        """)).mappings().fetchone()
+              AND s.is_avoided = 0{c_sql}
+        """), c_params).mappings().fetchone()
         pending, failed = counts["pending"], counts["failed"]
 
     # formátovanie času na text (jednoducho, nech to v šablóne nie je None)
@@ -569,10 +632,14 @@ def browse():
     engine = get_db_engine()
     with engine.begin() as conn:
         ai_ready = ai_relevance_ready(conn)
+        with_countries = countries.countries_ready(conn)
+    # zoznam z runu (preklik z Process) je naprieč krajinami, inak by nesedeli počty
+    country = "all" if run or not with_countries else selected_country()
+    g.country_active = country
     ai_filter = request.args.get("ai") if ai_ready and request.args.get("ai") in AI_RELEVANCE_FILTERS else None
 
     where_sql, params = build_filters(days, extraction, only_slovak, relevance, include_deleted, include_avoided, only_ai_sport,
-                                      run=run, run_state=rstate, extract_state=state, ai_relevance=ai_filter)
+                                      run=run, run_state=rstate, extract_state=state, ai_relevance=ai_filter, country=country)
 
     limit = 300 if days > 0 or extraction == "all" else 100
     sql = f"""
@@ -606,6 +673,7 @@ def browse():
 
     with engine.begin() as conn:
         rows = conn.execute(text(sql), params).fetchall()
+        row_countries = countries.countries_for(conn, [r.id for r in rows]) if with_countries else {}
 
     enriched = []
     for r in rows:
@@ -646,6 +714,10 @@ def browse():
         state_label=EXTRACT_STATE_LABELS.get(state),
         ai_ready=ai_ready,
         ai_filter=ai_filter,
+        country=country,
+        with_countries=with_countries,
+        row_countries=row_countries,
+        basis_labels=countries.BASIS_LABELS,
     )
 
 
@@ -755,9 +827,12 @@ def stats():
 
     engine = get_db_engine()
 
+    with engine.begin() as conn:
+        c_sql, c_params = country_filter(conn)
+
     # --- Celkové štatistiky ---
     with engine.begin() as conn:
-        g = conn.execute(text("""
+        totals = conn.execute(text(f"""
             SELECT
                 COUNT(*) AS total,
                 SUM(a.extraction_ok) AS extracted,
@@ -769,21 +844,21 @@ def stats():
                 COUNT(DISTINCT a.source_id) AS source_count
             FROM articles a
             JOIN sources s ON s.id = a.source_id
-            WHERE a.last_seen_at >= :cutoff
-        """), {"cutoff": cutoff}).mappings().one()
-    general = dict(g)
+            WHERE a.last_seen_at >= :cutoff{c_sql}
+        """), {"cutoff": cutoff, **c_params}).mappings().one()
+    general = dict(totals)
 
     # --- Rozloženie chýb ---
     with engine.begin() as conn:
-        err_raw = conn.execute(text("""
-            SELECT fetch_error, COUNT(*) AS cnt
-            FROM articles
-            WHERE fetch_error IS NOT NULL AND TRIM(fetch_error) <> ''
-              AND deleted_at IS NULL
-              AND last_seen_at >= :cutoff
-            GROUP BY fetch_error
+        err_raw = conn.execute(text(f"""
+            SELECT a.fetch_error, COUNT(*) AS cnt
+            FROM articles a
+            WHERE a.fetch_error IS NOT NULL AND TRIM(a.fetch_error) <> ''
+              AND a.deleted_at IS NULL
+              AND a.last_seen_at >= :cutoff{c_sql}
+            GROUP BY a.fetch_error
             ORDER BY cnt DESC
-        """), {"cutoff": cutoff}).mappings().all()
+        """), {"cutoff": cutoff, **c_params}).mappings().all()
 
     from collections import defaultdict
     agg: dict = defaultdict(int)
@@ -824,7 +899,7 @@ def stats():
         date_expr = pub_date
         date_label_expr = pub_date
 
-    tl_params = {**sk_params, "chart_cutoff": chart_cutoff}
+    tl_params = {**sk_params, "chart_cutoff": chart_cutoff, **c_params}
 
     with engine.begin() as conn:
         tl_rows = conn.execute(text(f"""
@@ -834,7 +909,7 @@ def stats():
                 SUM(CASE WHEN a.relevance = 1 THEN 1 ELSE 0 END) AS sk_rel
             FROM articles a
             JOIN sources s ON s.id = a.source_id
-            WHERE {sk_condition}
+            WHERE {sk_condition}{c_sql}
               AND a.deleted_at IS NULL
               AND COALESCE(a.published_at_real, STR_TO_DATE(a.published_at_text, '%Y-%m-%d')) >= :chart_cutoff
             GROUP BY {date_expr}
@@ -1020,6 +1095,10 @@ def delete(article_id: int):
 EXPORT_TEXT_MAX_CHARS = 30000  # Excel: max 32 767 znakov v bunke
 
 
+def _export_prefix(country: str) -> str:
+    return "dz_news" if country in ("dz", "all") else f"dz_news_{country}"
+
+
 @app.get("/export/csv")
 @power_required
 def export_csv():
@@ -1034,7 +1113,10 @@ def export_csv():
     # text=1: aj stav zmazania a extrahovaný text (napr. pre eval_ai_relevance.py), skrátený pre Excel
     with_text = request.args.get("text", "0") == "1"
     text_col = f"LEFT(a.content_text, {EXPORT_TEXT_MAX_CHARS})" if with_text else "NULL"
-    where_sql, params = build_filters(days, extraction, only_slovak, relevance, include_deleted, include_avoided, only_ai_sport)
+    with get_db_engine().begin() as conn:
+        country = selected_country() if countries.countries_ready(conn) else "all"
+    where_sql, params = build_filters(days, extraction, only_slovak, relevance, include_deleted, include_avoided, only_ai_sport,
+                                      country=country)
 
     errors_clause = " AND (a.fetch_error IS NOT NULL AND TRIM(a.fetch_error) <> '')" if errors_only else ""
 
@@ -1080,7 +1162,7 @@ def export_csv():
 
     logger.info("CSV export: %d rows, %dd filter", len(rows), days)
     mem = io.BytesIO(out.getvalue().encode("utf-8-sig"))  # BOM helps Excel
-    filename = f"dz_news_{days}d.csv"
+    filename = f"{_export_prefix(country)}_{days}d.csv"
     return send_file(mem, as_attachment=True, download_name=filename, mimetype="text/csv")
 
 
@@ -1096,7 +1178,10 @@ def export_word():
     include_avoided = request.args.get("av", "0") == "1"
     errors_only = request.args.get("errors_only", "0") == "1"
 
-    where_sql, params = build_filters(days, extraction, only_slovak, relevance, include_deleted, include_avoided, only_ai_sport)
+    with get_db_engine().begin() as conn:
+        country = selected_country() if countries.countries_ready(conn) else "all"
+    where_sql, params = build_filters(days, extraction, only_slovak, relevance, include_deleted, include_avoided, only_ai_sport,
+                                      country=country)
 
     errors_clause = " AND (a.fetch_error IS NOT NULL AND TRIM(a.fetch_error) <> '')" if errors_only else ""
 
@@ -1124,7 +1209,8 @@ def export_word():
         rows = conn.execute(text(sql), params).fetchall()
 
     doc = Document()
-    doc.add_heading(f"DZ News – monitoring (posledných {days} dní)", level=1)
+    label = countries.names().get(country, {"all": "všetky krajiny", "none": "nezaradené"}.get(country, ""))
+    doc.add_heading(f"DZ News – monitoring – {label} (posledných {days} dní)", level=1)
 
     if not rows:
         doc.add_paragraph("Žiadne nové správy.")
@@ -1156,7 +1242,7 @@ def export_word():
     doc.save(mem)
     mem.seek(0)
 
-    filename = f"dz_news_{days}d.docx"
+    filename = f"{_export_prefix(country)}_{days}d.docx"
     return send_file(mem, as_attachment=True, download_name=filename,
                      mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
 
@@ -1356,9 +1442,17 @@ def article_detail(article_id: int):
     content_text_fr_hl = highlight_terms_html(r.get("content_text_fr") or "")
     snippet_fr_hl = highlight_terms_html(r.get("snippet_fr") or "")
 
+    with engine.begin() as conn:
+        with_countries = countries.countries_ready(conn)
+        article_countries = countries.countries_for(conn, [article_id]).get(article_id, [])
+
     return render_template(
         "article.html",
         r=r,
+        with_countries=with_countries,
+        article_countries=article_countries,
+        country_names=countries.names(),
+        basis_labels=countries.BASIS_LABELS,
         online_url=online_url,
         ctx_plain=ctx_plain,
         ctx_hl=ctx_hl,
@@ -1373,6 +1467,24 @@ def article_detail(article_id: int):
         possible_duplicates=_possible_duplicates(article_id),
         dup_reason_labels=__import__("source_relink").DUP_REASON_LABELS,
     )
+
+
+@app.post("/article/<int:article_id>/countries")
+@power_required
+def article_set_countries(article_id: int):
+    """Ručné krajiny článku; bez výberu sa krajina znova určí automaticky."""
+    with get_db_engine().begin() as conn:
+        if not countries.countries_ready(conn):
+            flash("Najprv spusti migráciu 006_countries.sql.", "warn")
+            return redirect(url_for("article_detail", article_id=article_id))
+        if not conn.execute(text("SELECT 1 FROM articles WHERE id = :id"), {"id": article_id}).fetchone():
+            abort(404)
+        manual = request.form.getlist("countries")
+        found = countries.set_manual(conn, article_id, manual)
+    logger.info("Article countries: id=%s, %s (%s)", article_id, found, "manual" if manual else "auto")
+    flash("Krajina uložená: " + (", ".join(countries.names()[c] for c in found) or "nezaradené")
+          + ("" if manual else " (určená automaticky)"), "ok")
+    return redirect(url_for("article_detail", article_id=article_id))
 
 
 @app.post("/article/<int:article_id>/label")
@@ -1583,6 +1695,7 @@ def article_set_content(article_id: int):
                 fetched_at     = NOW()
             WHERE id = :id
         """), {"content": content, "id": article_id})
+        countries.assign_many(conn, [article_id])
 
     logger.info("Article content set manually: id=%s, chars=%s", article_id, len(content))
     flash("Obsah uložený.", "ok")
@@ -1646,6 +1759,8 @@ def search_run():
         cmd += ["--num", num]
     if when:
         cmd += ["--when", when]
+    if request.form.get("only_dz") == "1":
+        cmd.append("--only-dz")
     code, out = run_script(cmd)
     lb = latest_bundle_path()
     if code == 0:
@@ -1864,6 +1979,10 @@ def sources_page():
     with engine.begin() as conn:
         rows = conn.execute(text(sql), params).mappings().all()
 
+        with_countries = countries.countries_ready(conn)
+        manual_country = dict(conn.execute(text(
+            "SELECT id, country FROM sources WHERE country IS NOT NULL")).fetchall()) if with_countries else {}
+
     enriched = []
     for r in rows:
         saved = int(r["visible_if_unmuted"] or 0) if int(r["is_avoided"] or 0) == 1 else 0
@@ -1873,6 +1992,8 @@ def sources_page():
             "domain": r["domain"],
             "notes": r["notes"],
             "is_avoided": int(r["is_avoided"] or 0),
+            "country": manual_country.get(r["id"]),
+            "country_auto": countries.home_country(r["domain"]),
             "total_articles": int(r["total_articles"] or 0),
             "soft_deleted": int(r["soft_deleted"] or 0),
             "saved": saved,
@@ -1885,6 +2006,8 @@ def sources_page():
         q=q,
         days=days,
         only_avoided=only_avoided,
+        with_countries=with_countries,
+        country_names=countries.names(),
     )
 
 
@@ -1944,6 +2067,23 @@ def source_note(source_id: int):
     logger.info("Source note updated: id=%s, note=%r", source_id, note)
     flash("Poznámka uložená.", "ok")
     # vráť sa tam, kde bol user (ak posielal zo /sources alebo /stats)
+    return redirect(request.referrer or "/sources")
+
+
+@app.post("/source/country/<int:source_id>")
+@admin_required
+def source_country(source_id: int):
+    """Krajina média (prázdne = automaticky podľa domény); prepočíta krajinu jeho článkov."""
+    code = request.form.get("country", "").strip() or None
+    if code is not None and code not in countries.codes():
+        abort(400)
+    with get_db_engine().begin() as conn:
+        if not countries.countries_ready(conn):
+            flash("Najprv spusti migráciu 006_countries.sql.", "warn")
+            return redirect("/sources")
+        n = countries.set_source_country(conn, source_id, code)
+    logger.info("Source country: id=%s, %s, prepočítaných článkov %s", source_id, code, n)
+    flash(f"Krajina zdroja uložená, prepočítaných článkov: {n}", "ok")
     return redirect(request.referrer or "/sources")
 
 

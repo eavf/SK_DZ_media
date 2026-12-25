@@ -187,8 +187,8 @@
 
         <div class="hr" style="width:100%;margin:12px 0 8px"></div>
 
-        <a class="pill pill-btn" href="/export/csv?days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}">Export CSV</a>
-        <a class="pill pill-btn" href="/export/word?days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}">Export Word</a>
+        <a class="pill pill-btn" href="/export/csv?c={{ country }}&days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}">Export CSV</a>
+        <a class="pill pill-btn" href="/export/word?c={{ country }}&days={{ days }}&extraction={{ extraction }}&sk={{ 1 if only_slovak else 0 }}&rel={{ relevance }}&del={{ del_mode }}&av={{ 1 if include_avoided else 0 }}">Export Word</a>
       </div>
     </div>
   </div>
@@ -204,6 +204,7 @@
   <input type="hidden" name="del" value="{{ del_mode }}">
   <input type="hidden" name="av" value="{{ 1 if include_avoided else 0 }}">
   {% if ai_filter %}<input type="hidden" name="ai" value="{{ ai_filter }}">{% endif %}
+  {% if not run %}<input type="hidden" name="c" value="{{ country }}">{% endif %}
   {% if run %}<input type="hidden" name="run" value="{{ run }}"><input type="hidden" name="rstate" value="{{ rstate or '' }}">{% endif %}
   {% if state %}<input type="hidden" name="state" value="{{ state }}">{% endif %}
 
@@ -265,6 +266,11 @@
 
             <div style="display:flex;flex-direction:column;gap:4px">
               <span class="pill">{{ r.domain }}</span>
+              {% for c in row_countries.get(r.id, []) %}
+                <span class="pill info" title="{{ basis_labels.get(c.basis, c.basis) }}">{{ c.name }}</span>
+              {% else %}
+                {% if with_countries %}<span class="pill gray">nezaradené</span>{% endif %}
+              {% endfor %}
               {% if r.is_avoided %}<span class="pill warn">excluded</span>{% endif %}
               {% if r.source_notes %}<div class="small">{{ r.source_notes }}</div>{% endif %}
               <div class="small" style="opacity:.7{% if r.published_estimated %};color:var(--warn){% endif %}"
@@ -361,7 +367,7 @@
         [["relevance", d.rel], ["days", d.days], ["extraction", d.extraction],
          ["sk", d.sk], ["rel", d.relfilter], ["del", d.del], ["av", d.av],
          ["run", {{ (run or "") | tojson }}], ["rstate", {{ (rstate or "") | tojson }}],
-         ["state", {{ (state or "") | tojson }}]
+         ["state", {{ (state or "") | tojson }}], ["c", {{ ("" if run else country) | tojson }}]
         ].forEach(function([name, value]){
           const i = document.createElement("input");
           i.type = "hidden"; i.name = name; i.value = value;

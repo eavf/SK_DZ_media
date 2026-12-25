@@ -24,6 +24,10 @@
       <input class="mono" type="text" name="gl" value="{{ gl | default('') }}" placeholder="gl (dz)" style="max-width:90px" title="Krajina vyhľadávania (napr. dz, fr, sk)">
       <input class="mono" type="text" name="num" value="{{ num | default('') }}" placeholder="num" style="max-width:90px" title="Počet výsledkov (napr. 20, 50)">
       <input class="mono" type="text" name="when" value="{{ when | default('') }}" placeholder="when (7d)" style="max-width:120px" title="Časové okno: 1d, 7d, 30d, 70d, 2h… (d=dni, h=hodiny, m=mesiac)">
+      <select name="only_dz" style="max-width:220px" title="Všetky krajiny = o 2 dopyty SerpAPI viac (Q4 médiá jednej krajiny, Q5 zahraničné médiá; krajiny sa denne striedajú)">
+        <option value="0">všetky krajiny</option>
+        <option value="1">len Alžírsko</option>
+      </select>
       <button type="submit">Spustiť search</button>
     </form>
   </div>

@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from sqlalchemy import text
 
 # extract_articles_reworked konfiguruje root logging pri importe
-from extract_articles_reworked import CandidateArticle, extract_candidate
+from extract_articles_reworked import CandidateArticle, choose_published, extract_candidate, search_date_from_text
 from config.config import get_db_engine, init_context
 from translate import translate_ar_fr
 from classify_ai import classify_and_mark
@@ -58,7 +58,11 @@ def save_extraction(article_id: int, result, *, delete_duplicates: bool = True):
     """
     engine = get_db_engine()
     with engine.begin() as conn:
-        published_at_real = _to_mysql_dt(result.published_at_real)
+        # dátum z vyhľadávania je v published_at_text (published_at_real mohol prepísať starší fetch)
+        search_text = conn.execute(text("SELECT published_at_text FROM articles WHERE id = :id"),
+                                   {"id": article_id}).scalar()
+        published_at_real, published_conf = choose_published(
+            _to_mysql_dt(result.published_at_real), search_date_from_text(search_text))
         auto_irrelevant = result.extraction_ok and (result.is_commercial or result.no_slovak_context)
         conn.execute(text("""
             UPDATE articles
@@ -70,8 +74,8 @@ def save_extraction(article_id: int, result, *, delete_duplicates: bool = True):
                 fetch_error          = :fetch_error,
                 content_text         = :content_text,
                 content_hash         = :content_hash,
-                published_at_real    = :published_at_real,
-                published_conf       = :published_conf,
+                published_conf       = CASE WHEN :published_at_real IS NULL THEN published_conf ELSE :published_conf END,
+                published_at_real    = COALESCE(:published_at_real, published_at_real),
                 lang_detected        = :lang_detected,
                 extraction_ok        = :extraction_ok,
                 relevance_note       = CASE WHEN relevance IS NULL AND :auto_irrelevant THEN :note ELSE relevance_note END,
@@ -86,7 +90,7 @@ def save_extraction(article_id: int, result, *, delete_duplicates: bool = True):
             "content_text":        result.content_text,
             "content_hash":        result.content_hash,
             "published_at_real":   published_at_real,
-            "published_conf":      "absolute" if published_at_real else None,
+            "published_conf":      published_conf,
             "lang_detected":       result.lang_detected,
             "extraction_ok":       1 if result.extraction_ok else 0,
             "auto_irrelevant":     1 if auto_irrelevant else 0,

@@ -274,6 +274,8 @@ HTML extraction (trafilatura via extract_bulk.py / refetch_article.py)
 
 **Maintenance:** `fix_serp_dates.py` can be used to reset any `published_at_real` values that were ingested from relative SerpAPI dates (detects them by matching the raw `published_at_text` against relative-date patterns).
 
+**Page date vs. search date** (`choose_published()`): the page date wins when it is older than the search date (Google often finds articles later); a newer one is usually "last modified", so the search date is kept. Without a page date the search date stays. The page date is read only from metadata, never guessed from arbitrary text. aps.dz has its own rule (its pages also carry menu dates such as 2024-03-04) and for elmoudjahid.dz the page date is ignored. `python fix_html_dates.py [--domain aps.dz] [--apply]` repairs older articles that got a template date (dry-run by default, prints old → new).
+
 ### PDF extraction
 
 When a search result links directly to a PDF (detected by `Content-Type: application/pdf` or a `.pdf` URL), the extractor uses **pymupdf** instead of trafilatura.
@@ -648,6 +650,8 @@ HTML extrakcia (trafilatura cez extract_bulk.py / refetch_article.py)
 **Prečo sa relatívne dátumy zo SerpAPI nepoužívajú:** Google News môže staré články znovu zaradiť do výsledkov vyhľadávania. Dátum ako `"yesterday"` sa potom vypočíta relatívne od času searchu, nie od skutočného dátumu publikovania — výsledok je o mesiace nesprávny. Pri ingeste sa preto dôveruje iba absolútnym reťazcom; ostatné sa doplnia neskôr z HTML článku.
 
 **Údržba:** `fix_serp_dates.py` resetuje prípadné `published_at_real` hodnoty, ktoré boli nastavené z relatívnych dátumov SerpAPI (detekuje ich podľa vzoru v `published_at_text`).
+
+**Dátum zo stránky a z vyhľadávania** (`choose_published()`): dátum zo stránky platí, ak je starší než dátum z vyhľadávania (Google článok často nájde neskôr); novší býva „naposledy upravené“, vtedy platí vyhľadávanie. Ak stránka dátum nemá, ostáva dátum z vyhľadávania. Dátum sa číta len z metadát, neháda sa z ľubovoľného textu. aps.dz má vlastné pravidlo (stránka obsahuje aj dátumy menu, napr. 4. 3. 2024) a pri elmoudjahid.dz sa dátum zo stránky ignoruje. `python fix_html_dates.py [--domain aps.dz] [--apply]` opraví staršie články s dátumom zo šablóny (predvolene dry-run, vypíše starý → nový dátum).
 
 ### Extrakcia PDF
 
@@ -1025,6 +1029,8 @@ Extraction HTML (trafilatura via extract_bulk.py / refetch_article.py)
 **Pourquoi les dates relatives de SerpAPI ne sont pas utilisées :** Google News peut remettre en avant d'anciens articles dans de nouvelles recherches. Une date comme `"yesterday"` est alors calculée par rapport à l'heure de la recherche, et non à la date de publication réelle — ce qui peut donner un résultat décalé de plusieurs mois. Seules les chaînes de dates absolues de SerpAPI sont fiables à l'ingestion ; les autres sont résolues ultérieurement depuis le HTML de l'article.
 
 **Maintenance :** `fix_serp_dates.py` réinitialise les valeurs `published_at_real` éventuellement définies à partir de dates relatives SerpAPI (détectées par correspondance de motif dans `published_at_text`).
+
+**Date de la page et date de recherche** (`choose_published()`) : la date de la page l'emporte si elle est antérieure à celle de la recherche (Google trouve souvent les articles plus tard) ; une date postérieure est en général celle de la dernière modification, on garde alors celle de la recherche. Sans date dans la page, la date de recherche est conservée. La date est lue uniquement dans les métadonnées, jamais devinée dans le texte. aps.dz a sa propre règle (la page contient aussi des dates de menu, p. ex. 2024-03-04) et la date de page d'elmoudjahid.dz est ignorée. `python fix_html_dates.py [--domain aps.dz] [--apply]` corrige les anciens articles datés par le modèle du site (dry-run par défaut, affiche ancienne → nouvelle date).
 
 ### Extraction PDF
 

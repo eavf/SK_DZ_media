@@ -38,7 +38,7 @@ _RELATIVE_TEXT_RE = re.compile(
 
 from sqlalchemy import text
 
-from extract_articles_reworked import CandidateArticle, extract_candidate, find_bad_path_marker
+from extract_articles_reworked import CandidateArticle, choose_published, extract_candidate, find_bad_path_marker
 from config.config import get_db_engine, init_cli, init_context
 from translate import translate_ar_fr
 from classify_ai import ClassificationStopped, classify_and_mark, classify_pending
@@ -179,23 +179,15 @@ def save_result(
 
     existing_published_at_real: hodnota published_at_real z DB pred extrakciou (zo SerpAPI ingesta).
     Ak HTML dátum je novší ako SerpAPI dátum, SerpAPI dátum má prednosť — HTML môže obsahovať
-    'last modified' namiesto 'published'.
+    'last modified' namiesto 'published'. Ak stránka dátum nemá, SerpAPI dátum ostáva (choose_published).
 
     existing_published_at_text: ak je relatívny reťazec ("Il y a X jours") a trafilatura nájde
     absolútny dátum, prepíše sa na ISO dátum z trafilatury.
     """
     html_date = _to_mysql_dt(result.published_at_real)
 
-    if html_date and existing_published_at_real and html_date > str(existing_published_at_real):
-        published_at_real = str(existing_published_at_real)
-        published_conf_val = "search"
-        logger.debug(
-            "id=%s: HTML dátum (%s) je novší ako SerpAPI dátum (%s) — použijem SerpAPI dátum",
-            article_id, html_date, existing_published_at_real,
-        )
-    else:
-        published_at_real = html_date
-        published_conf_val = "absolute" if html_date else None
+    published_at_real, published_conf_val = choose_published(
+        html_date, str(existing_published_at_real) if existing_published_at_real else None)
 
     # Ak trafilatura našla absolútny dátum a published_at_text je relatívny reťazec → normalizuj
     normalize_text = (

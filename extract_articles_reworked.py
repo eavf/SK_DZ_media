@@ -7,6 +7,7 @@ import os
 import re
 from dataclasses import dataclass, asdict
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Any, Iterable
 from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse, urlunparse
@@ -379,18 +380,59 @@ def is_legacy_arabic_encoding(text: str) -> bool:
     return arabic_ratio < 0.05 and legacy_markers > 100 and lowercase_ratio < 0.30
 
 
+# ── dátum publikácie ──────────────────────────────────────────────────────────
+
+# Weby, kde má HTML všetkých článkov rovnaký (nesprávny) dátum zo šablóny → platí dátum z vyhľadávania.
+# elmoudjahid.dz: 12 článkov z 6–12/2026 malo 26. 4. alebo 8. 5. 2026.
+UNRELIABLE_DATE_DOMAINS = {"elmoudjahid.dz"}
+
+# aps.dz (Next.js): dáta stránky obsahujú dátumy menu (kategórie z 4. 3. 2024) aj iných článkov;
+# len pri zobrazenom článku nasleduje za publish_date celý text (fulltext). Úvodzovky sú v zdroji escapované.
+_EMBEDDED_ARTICLE_DATE_RE = re.compile(
+    r'publish_date\\?":\\?"([^"\\]+)\\?",\\?"modified_date\\?":[^,]*,\\?"is_protected\\?":[^,]*,\\?"fulltext')
+
+
+def html_published_date(html: str, meta: Any = None) -> str | None:
+    """Dátum publikácie zo stránky (ISO), alebo None.
+
+    meta musí byť z extract_metadata(extensive=False): predvolený režim háda dátum z ľubovoľného textu
+    (menu, pätička) a vracal nezmysly ako 1. 1. 2013 alebo 1. 1. bežného roka.
+    """
+    m = _EMBEDDED_ARTICLE_DATE_RE.search(html or "")
+    if m:
+        try:    # čas je v UTC, deň sa počíta podľa Alžírska; ako pri iných weboch sa ukladá len deň
+            day = datetime.fromisoformat(m.group(1).replace("Z", "+00:00")).astimezone(ZoneInfo("Africa/Algiers"))
+            return parse_dt(day.strftime("%Y-%m-%d"))
+        except ValueError:
+            pass
+    return parse_dt(getattr(meta, "date", None))
+
+
+def choose_published(html_date: str | None, search_date: str | None) -> tuple[str | None, str | None]:
+    """(dátum, published_conf) z dátumu stránky a vyhľadávania, oba 'YYYY-MM-DD HH:MM:SS'.
+
+    Novší dátum v HTML býva „naposledy upravené“ → platí vyhľadávanie; starší je skutočný dátum článku,
+    ktorý Google našiel až neskôr. Bez dátumu v HTML ostáva dátum z vyhľadávania.
+    """
+    if html_date and not (search_date and html_date > search_date):
+        return html_date, "absolute"
+    return (search_date, "search") if search_date else (None, None)
+
+
+def search_date_from_text(published_at_text: str | None) -> str | None:
+    """Dátum z vyhľadávania ('2026-12-14…') na tvar pre DB; relatívny text („il y a 3 jours“) → None."""
+    m = re.match(r"\d{4}-\d{2}-\d{2}", published_at_text or "")
+    return f"{m.group(0)} 00:00:00" if m else None
+
+
 def extract_text_and_metadata(html: str) -> tuple[str | None, str | None, str | None]:
     text = trafilatura.extract(html, include_comments=False, include_tables=False)
     if not text or not text.strip():
         return None, None, None
 
-    meta = trafilatura.metadata.extract_metadata(html)
-    published_dt = None
-    lang = None
-    if meta:
-        lang = getattr(meta, "language", None)
-        published_dt = parse_dt(getattr(meta, "date", None))
-    return text, published_dt, lang
+    meta = trafilatura.metadata.extract_metadata(html, extensive=False)
+    lang = getattr(meta, "language", None) if meta else None
+    return text, html_published_date(html, meta), lang
 
 
 def find_topic_matches(text: str, topic_keywords: dict[str, list[str]]) -> tuple[list[str], dict[str, list[str]]]:
@@ -570,6 +612,8 @@ def extract_candidate(item: CandidateArticle) -> ExtractionResult:
             lang = detect_language(text_out)
         else:
             text_out, published_real, lang = extract_text_and_metadata(html)
+            if final_domain.removeprefix("www.") in UNRELIABLE_DATE_DOMAINS:
+                published_real = None
             if not text_out:
                 try:
                     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")

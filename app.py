@@ -2452,13 +2452,13 @@ _VALID_ROLES = ("user", "power", "admin")
 @admin_required
 def users_page():
     engine = get_db_engine()
-    requests_ready = _account_requests_ready()
+    requests_ready, daily_ready = _account_requests_ready(), _subscriptions_ready()
     with engine.connect() as conn:
         ready = password_columns_ready(conn)
         cols = "must_change_password, password_changed_at" if ready else "0 AS must_change_password, NULL AS password_changed_at"
         rows = conn.execute(text(f"""
             SELECT id, username, role, created_at, {"email" if requests_ready else "NULL AS email"},
-                   {"daily_email" if _subscriptions_ready() else "0 AS daily_email"}, {cols}
+                   {"daily_email" if daily_ready else "0 AS daily_email"}, {cols}
             FROM users
             ORDER BY role DESC, username
         """)).mappings().fetchall()
@@ -2467,7 +2467,28 @@ def users_page():
         with engine.connect() as conn:
             pending, contacts = account_requests.list_pending(conn), account_requests.contacts(conn)
     return render_template("users.html", users=rows, password_ready=ready, min_len=MIN_PASSWORD_LEN,
-                           pending=pending, contacts=contacts, email_ready=requests_ready)
+                           pending=pending, contacts=contacts, email_ready=requests_ready, daily_ready=daily_ready)
+
+
+@app.post("/user/<int:user_id>/daily-email")
+@admin_required
+def user_daily_email(user_id: int):
+    """Admin zapne alebo vypne používateľovi denný prehľad; používateľ si to môže v „Môj účet“ zmeniť."""
+    on = request.form.get("on") == "1"
+    if not _subscriptions_ready():
+        flash("Najprv spusti migráciu 008_daily_email.sql.", "warn")
+        return redirect(url_for("users_page"))
+    with get_db_engine().begin() as conn:
+        row = conn.execute(text("SELECT username FROM users WHERE id = :id"), {"id": user_id}).fetchone()
+        ok = bool(row) and subscriptions.set_daily(conn, user_id, on)
+    if not row:
+        flash("Používateľ neexistuje.", "warn")
+    elif not ok:
+        flash(f"Používateľ '{row[0]}' nemá e-mail, najprv ho doplň.", "warn")
+    else:
+        logger.info("Daily email %s: id=%s by=%s", "on" if on else "off", user_id, current_user.username)
+        flash(f"Denný prehľad pre '{row[0]}' je {'zapnutý' if on else 'vypnutý'}.", "ok")
+    return redirect(url_for("users_page"))
 
 
 @app.post("/user/<int:user_id>/email")

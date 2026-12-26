@@ -32,7 +32,7 @@ def test_user_subscribes_and_gets_own_mail(db, sent):  # noqa: F811
     for c in (first, second):
         c.post("/account/daily-email", data={"on": "1"})
     assert "Zrušiť odber" in first.get("/account/password").get_data(as_text=True)
-    assert admin.get("/users").get_data(as_text=True).count("denný e-mail</span>") == 2
+    assert admin.get("/users").get_data(as_text=True).count(">zapnutý</span>") == 2
 
     scheduler.send_subscribers([ART], [], [])
     assert [m[0] for m in sent] == ["prvy@example.org", "druhy@example.org"]
@@ -43,6 +43,20 @@ def test_user_subscribes_and_gets_own_mail(db, sent):  # noqa: F811
     sent.clear()
     scheduler.send_subscribers([], [ART], [])
     assert [m[0] for m in sent] == ["druhy@example.org"]
+
+
+def test_admin_switches_it_for_user(db, sent):  # noqa: F811
+    admin, _ = _login("sef", "sef-heslo")
+    user = _user(admin, "prvy", "prvy@example.org")
+    page = admin.post("/user/2/daily-email", data={"on": "1"}, follow_redirects=True).get_data(as_text=True)
+    assert ">zapnutý</span>" in page and db("SELECT daily_email FROM users ORDER BY id") == [(0,), (1,)]
+    assert "Zrušiť odber" in user.get("/account/password").get_data(as_text=True)
+    user.post("/account/daily-email", data={"on": "0"})                  # používateľ má posledné slovo
+    assert db("SELECT daily_email FROM users WHERE id = 2") == [(0,)]
+    admin.post("/user/1/daily-email", data={"on": "1"})                  # účet bez e-mailu
+    admin.post("/user/99/daily-email", data={"on": "1"})
+    assert db("SELECT daily_email FROM users ORDER BY id") == [(0,), (0,)]
+    assert user.post("/user/2/daily-email", data={"on": "1"}).status_code == 403
 
 
 def test_account_without_email_cannot_subscribe(db, sent):  # noqa: F811

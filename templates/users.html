@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block styles %}
 <style>
+  .daily-form{ display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:8px; }
   .mail-form{ display:flex; gap:8px; }
   .mail-form input{ flex:1 1 auto; width:0; min-width:0; }
   .req{ display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-top:10px; padding:10px 12px;
@@ -106,7 +107,6 @@
           {% if u.must_change_password %}
             <span class="pill warn" style="margin-left:6px" title="Pri ďalšej akcii si musí zmeniť heslo">musí zmeniť heslo</span>
           {% endif %}
-          {% if u.daily_email %}<span class="pill" style="margin-left:6px" title="Má zapnutý denný prehľad článkov">denný e-mail</span>{% endif %}
           {% set k = contacts.get(u.id) %}
           {% if k %}<div class="small">{{ k.full_name }}{% if k.organization %} · {{ k.organization }}{% endif %}<br>schválil {{ k.decided_by }}</div>{% endif %}
         </td>
@@ -139,6 +139,13 @@
                    aria-label="E-mail používateľa {{ u.username }}" title="{{ u.email or '' }}" autocomplete="off">
             <button type="submit">Uložiť</button>
           </form>
+          {% if daily_ready and (u.email or u.daily_email) %}
+          <form method="post" action="/user/{{ u.id }}/daily-email" class="daily-form">
+            <input type="hidden" name="on" value="{{ '0' if u.daily_email else '1' }}">
+            <span class="small">denný prehľad: {% if u.daily_email %}<span class="pill ok">zapnutý</span>{% else %}vypnutý{% endif %}</span>
+            <button type="submit" class="pill" aria-label="{{ 'Vypnúť' if u.daily_email else 'Zapnúť' }} denný prehľad pre {{ u.username }}">{{ 'Vypnúť' if u.daily_email else 'Zapnúť' }}</button>
+          </form>
+          {% endif %}
         </td>
         {% endif %}
 

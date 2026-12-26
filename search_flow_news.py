@@ -16,6 +16,7 @@ from text_filters import TAMAZIGHT, TAMAZIGHT_QUERY_TERMS, find_bad_word, is_blo
 from search_mfa_gov import scrape_mfa
 from search_mfa_sites import scan_sites
 import countries
+import task_status
 
 # ----------------------------
 # CONFIG
@@ -800,6 +801,13 @@ def fallback_reason(
 # MAIN FLOW
 # ----------------------------
 
+def search_result(bundle: dict) -> tuple[str, bool]:
+    """(výsledok pre úvodnú stránku, bez chyby?): počet článkov ako na stránke Process a chyby SerpAPI."""
+    found = sum(len((v or {}).get("news_results") or []) for v in bundle["responses_clean"].values())
+    errors = sum(1 for v in bundle["responses_raw"].values() if (v or {}).get("error"))
+    return f"nájdených článkov {found}" + (f", dopyty s chybou {errors}" if errors else ""), not errors
+
+
 def main() -> None:
     """
 
@@ -823,6 +831,7 @@ def main() -> None:
 
     args = parse_args()
     args.when = normalize_when(args.when)
+    task = task_status.start("search", "Google News a weby ministerstiev")
 
     run_id = args.run_id or datetime.now().strftime("run_%Y%m%d_%H%M%S")
     run_dir = ensure_run_dir(run_id)
@@ -965,6 +974,7 @@ def main() -> None:
         logger.info("\n[no fallback] Conditions not met.")
 
     # MFA: scrape press releases priamo z mfa.gov.dz
+    task.progress("weby ministerstiev a veľvyslanectiev")
     logger.info("\n[MFA] Scraping mfa.gov.dz press releases...")
     mfa_items: list[dict] = []
     try:
@@ -989,6 +999,7 @@ def main() -> None:
             logger.exception("[MFA] Weby ostatných krajín zlyhali, pokračujeme bez nich")
             mfa_report = [{"name": "všetky weby", "error": type(e).__name__}]
 
+    task.progress("Google News – ostatné krajiny")
     others = {} if args.only_dz else search_other_countries(run_dir, when=args.when, hl=hl, api_key=api_key)
 
     others = {**arabic, **others}
@@ -1029,6 +1040,7 @@ def main() -> None:
     update_latest_symlink(run_dir)
 
     logger.info("Saved bundle: %s", run_dir / "news_bundle.json")
+    task.finish(*search_result(bundle))
     logger.info("Done.")
 
 

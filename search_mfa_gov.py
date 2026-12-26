@@ -27,6 +27,7 @@ import requests
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
+import task_status
 from config.config import init_cli
 from text_filters import slovak_context_terms
 
@@ -226,6 +227,7 @@ def main() -> None:
     if not sk_terms:
         raise SystemExit("No Slovakia search terms configured")
 
+    task = task_status.start("search", "web MZV Alžírska")
     results = scrape_mfa(args.when, sk_terms, log)
     log.info("Found %s matching press releases", len(results))
 
@@ -244,6 +246,7 @@ def main() -> None:
     }
 
     save_mfa_bundle(bundle, paths, log, args.output)
+    task.finish(f"správy o Slovensku {len(results)}")
 
 
 def save_mfa_bundle(bundle: dict, paths, log: logging.Logger, output_path: str | None = None) -> None:

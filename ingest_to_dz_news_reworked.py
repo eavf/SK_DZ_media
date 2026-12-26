@@ -15,6 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 import logging
 
+import task_status
 from config.config import get_db_engine, init_context, init_cli
 from extract_articles_reworked import DROP_QUERY_KEYS, canonicalize_url, find_bad_path_marker, fit_canonical  # jedna definícia pre ingest aj extrakciu
 from translate import translate_ar_fr
@@ -899,6 +900,7 @@ def main():
         if not path.exists():
             raise SystemExit(f"Input file not found: {path}")
 
+    task = task_status.start("ingest", "ukladanie do databázy")
     total_candidates = 0
     total_deduped = 0
     total_inserted = 0
@@ -912,6 +914,7 @@ def main():
         total_updated += upd
         print(f"{path.name}: candidates={cand_count}, deduped={dedup_count}, inserted={ins}, updated={upd}, run_id={run_id}")
 
+    task.finish(f"nových článkov {total_inserted}, znova nájdených {total_updated}")
     if len(inputs) > 1:
         print(f"TOTAL: candidates={total_candidates}, deduped={total_deduped}, inserted={total_inserted}, updated={total_updated}")
 

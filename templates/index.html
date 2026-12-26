@@ -22,6 +22,15 @@
              border:1px solid var(--line); border-radius:10px; background:rgba(255,255,255,.03); }
   .svc-item > div{ min-width:0; overflow-wrap:anywhere; font-size:13px; line-height:1.5; }
   .svc-item .pill{ flex:0 0 auto; }
+  .task-box{ display:flex; flex-direction:column; gap:8px; }
+  .task{ padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:rgba(255,255,255,.03);
+         font-size:13px; line-height:1.5; overflow-wrap:anywhere; }
+  .task-head{ display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:2px; }
+  .task.running{ border-color:rgba(100,180,255,.45); }
+  .task.running .pill::before{ content:""; display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:50%;
+         background:currentColor; animation:task-pulse 1.2s ease-in-out infinite; }
+  @keyframes task-pulse{ 50%{ opacity:.25; } }
+  @media (prefers-reduced-motion: reduce){ .task.running .pill::before{ animation:none; } }
   .btn-primary{ background: var(--btn2); border-color: rgba(139,188,255,.25); }
 </style>
 {% endblock %}
@@ -94,6 +103,7 @@
         </div>
         <div class="hub-ico">🔎</div>
       </div>
+      <div class="task-box" data-tasks="search" aria-live="polite"><div class="small">načítavam stav…</div></div>
       <div class="hub-actions">
         <a href="/search"><button class="btn-primary" type="button">Vyhľadávanie</button></a>
         {% if current_user.is_authenticated and current_user.is_admin %}
@@ -110,6 +120,7 @@
         </div>
         <div class="hub-ico">⚙️</div>
       </div>
+      <div class="task-box" data-tasks="ingest,extract" aria-live="polite"><div class="small">načítavam stav…</div></div>
       <div class="hub-actions">
         <a href="/process"><button class="btn-primary" type="button">Spracovanie</button></a>
         <a href="/errors"><button type="button">Chyby</button></a>
@@ -192,6 +203,56 @@
 
   btn.addEventListener("click", () => load(true));
   load(false);
+})();
+</script>
+{% endif %}
+{% if can('power') %}
+<script>
+(function () {
+  // stav hľadania a spracovania (task_status.py): počas behu sa obnovuje častejšie, skrytá karta prehliadača sa nepýta
+  const PILL = { running: ["admin", "práve beží"], ok: ["ok", "hotovo"], warn: ["warn", "s chybami"],
+                 failed: ["bad", "zlyhalo"], none: ["anon", "bez záznamu"] };
+  const boxes = [...document.querySelectorAll("[data-tasks]")];
+  let timer = null;
+
+  function el(tag, cls, txt) {
+    const e = document.createElement(tag);
+    e.className = cls;
+    e.textContent = txt || "";
+    return e;
+  }
+
+  function render(tasks) {
+    boxes.forEach(box => box.replaceChildren(...box.dataset.tasks.split(",").map(name => {
+      const t = tasks.find(x => x.name === name);
+      const [cls, label] = PILL[t.state];
+      const item = el("div", "task " + t.state), head = el("div", "task-head");
+      head.append(el("strong", "", t.label), el("span", "pill " + cls, label));
+      item.append(head, el("div", "", t.text));
+      if (t.detail) item.append(el("div", "small", t.detail));
+      return item;
+    })));
+  }
+
+  async function load() {
+    clearTimeout(timer);
+    if (document.hidden) return;
+    let wait = 30000;
+    try {
+      const r = await fetch("/tasks/status", { headers: { Accept: "application/json" } });
+      if (!r.ok || r.redirected) throw new Error("HTTP " + r.status);
+      const data = await r.json();
+      render(data.tasks);
+      if (data.tasks.some(t => t.state === "running")) wait = 4000;
+    } catch (e) {
+      boxes.forEach(box => box.replaceChildren(el("div", "small", "stav sa nepodarilo načítať")));
+    }
+    clearTimeout(timer);
+    timer = setTimeout(load, wait);
+  }
+
+  document.addEventListener("visibilitychange", load);
+  load();
 })();
 </script>
 {% endif %}

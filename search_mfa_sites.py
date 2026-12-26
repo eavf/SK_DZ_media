@@ -38,6 +38,7 @@ from typing import Callable, Iterable
 from urllib.parse import parse_qs, urlparse
 from xml.etree import ElementTree
 
+import task_status
 from config.config import get_settings, init_cli
 from search_mfa_gov import article_data, cutoff_dt, save_mfa_bundle
 from text_filters import detect_language, slovak_context_terms
@@ -563,6 +564,7 @@ def main() -> None:
     ap.add_argument("--output", default=None, help="Výstupný JSON (inak bundle/runs/mfa_…)")
     args = ap.parse_args()
 
+    task = task_status.start("search", "weby ministerstiev ostatných krajín")
     responses, report = scan_sites(args.when, args.country)
     found = sum(r["found"] for r in report)
     now = datetime.now(timezone.utc)
@@ -576,7 +578,9 @@ def main() -> None:
     for r in report:
         if r["error"]:
             logger.error("%s (%s): %s", r["name"], r["domain"], r["error"])
-    logger.info("Hotovo: weby %s, správy o Slovensku %s, chyby %s", len(report), found, sum(bool(r["error"]) for r in report))
+    errors = sum(bool(r["error"]) for r in report)
+    task.finish(f"správy o Slovensku {found}" + (f", nedostupné weby {errors} z {len(report)}" if errors else ""), ok=not errors)
+    logger.info("Hotovo: weby %s, správy o Slovensku %s, chyby %s", len(report), found, errors)
 
 
 if __name__ == "__main__":

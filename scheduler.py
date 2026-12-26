@@ -24,6 +24,7 @@ from datetime import date, datetime
 from email.message import EmailMessage
 from urllib.parse import urlparse
 
+import task_status
 from config.config import init_context
 
 s, paths = init_context()
@@ -693,6 +694,7 @@ def run_pipeline() -> None:
             [sys.executable, script],
             capture_output=(script == "ingest_to_dz_news_reworked.py"),
             text=True,
+            env={**os.environ, task_status.TRIGGER_ENV: task_status.DAILY_RUN},
         )
         if script == "ingest_to_dz_news_reworked.py":
             ingest_output = result.stdout or ""

@@ -25,6 +25,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from config.config import get_db_engine, require, init_context, get_settings
 import config.config as _config_mod
 import countries
+import task_status
 from text_filters import (
     FILTER_LANGUAGES, RARE_LANGUAGES, TAMAZIGHT, language_name, needs_translation, slovak_context_terms,
 )
@@ -699,6 +700,13 @@ def services_status():
     from flask import jsonify
     from service_status import get_status
     return jsonify(get_status(refresh=request.args.get("refresh") == "1"))
+
+
+@app.get("/tasks/status")
+@power_required
+def tasks_status():
+    """Či práve beží hľadanie, ingest alebo sťahovanie textov a ako dopadli naposledy (task_status.py)."""
+    return {"tasks": task_status.snapshot()}
 
 
 @app.get("/browse")

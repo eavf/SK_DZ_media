@@ -40,6 +40,7 @@ _RELATIVE_TEXT_RE = re.compile(
 from sqlalchemy import text
 
 from extract_articles_reworked import CandidateArticle, choose_published, extract_candidate, find_bad_path_marker
+import task_status
 from config.config import get_db_engine, init_cli, init_context
 from text_filters import TAMAZIGHT, needs_translation, translation_source
 from translate import translate_ar_fr, translate_fields
@@ -419,6 +420,14 @@ def translate_pending_tamazight(limit: int = TAMAZIGHT_BATCH) -> int:
     return count
 
 
+def extract_result(counts: dict[str, int]) -> str:
+    """Výsledok pre úvodnú stránku; nulové položky okrem počtu ponechaných sa vynechajú."""
+    irrelevant = sum(counts[k] for k in ("commercial", "ai_sport", "pdf_unreadable", "bad_url"))
+    parts = [("ponechaných článkov", counts["ok"]), ("bez zmienky o Slovensku", counts["soft_deleted"]),
+             ("duplikáty", counts["duplicate"]), ("šport, reklama a nečitateľné", irrelevant), ("nestiahnuté", counts["failed"])]
+    return ", ".join(f"{label} {n}" for i, (label, n) in enumerate(parts) if n or i == 0)
+
+
 def main() -> int:
     init_cli("extract_bulk")  # logovanie do stderr + logs/ (inak sa INFO vrátane súhrnu nevypíše)
     p = argparse.ArgumentParser(description="Hromadná extrakcia článkov bez content_text.")
@@ -428,6 +437,7 @@ def main() -> int:
                    help="Znova skúsi články s chybou 403 / NETWORK_UNREACHABLE / TIMEOUT (napr. z alžírskej IP)")
     args = p.parse_args()
 
+    task = None if args.dry_run else task_status.start("extract", "sťahovanie textov")
     engine = get_db_engine()
     logger.info("DB: %s@%s/%s", s.db_user, s.db_host, s.db_name)
 
@@ -436,6 +446,8 @@ def main() -> int:
 
     if not pending:
         logger.info("Žiadne články na extrakciu.")
+        if task:
+            task.finish("žiadne články na stiahnutie")
         return 0
 
     logger.info("Pending: %s článkov (limit=%s)", len(pending), args.limit)
@@ -448,7 +460,9 @@ def main() -> int:
     last_domain_fetch: dict[str, float] = {}
     DOMAIN_DELAY = 1.5  # min. sekúnd medzi requestmi na rovnakú doménu
 
-    for row in pending:
+    for n, row in enumerate(pending, 1):
+        if task:
+            task.progress(f"článok {n} z {len(pending)}")
         article_id = row["id"]
         url = row["fetch_url"]
         if not url:
@@ -533,7 +547,8 @@ def main() -> int:
         time.sleep(0.3)
 
     # Tamazight bez prekladu ešte pred AI — tá číta preklad
-    if not args.dry_run:
+    if task:
+        task.progress("AI a preklady starších článkov")
         logger.info("Dobehnutý preklad tamazight: %s", translate_pending_tamazight())
     # Dobehnutie AI klasifikácie pre články, kde predtým zlyhalo API
     if not args.dry_run and not ai_stopped:
@@ -554,6 +569,8 @@ def main() -> int:
 
     translated = translate_missing_titles(args.limit, args.dry_run)
     logger.info("Preložených nadpisov: %s", translated)
+    if task:
+        task.finish(extract_result(counts))
     return 0
 
 

@@ -1179,6 +1179,7 @@ docker pull eavfeavf/dz-news:latest
 
 ### 2026-12-26
 - **Šport medzi nestiahnutými článkami**: článok bez textu (403, 404, timeout) neprešiel žiadnym filtrom a ostal v Browse. AI ho teraz posúdi podľa titulku, URL a snippetu (`classify_without_text()`, 30 na beh; ručne `classify_existing.py --no-text`). Články so Slovenskom v titulku alebo snippete sa nemenia.
+- **Dátum 1. januára z roka autorských práv** (`copyrightYear`, sarih.dz): článok z 2. 11. 2026 bol v štatistikách v týždni od 29. 12. 2025. Použije sa presný dátum zo stránky, inak dátum z vyhľadávania; staré články opraví `fix_html_dates.py`.
 - **HTTP 429** (priveľa požiadaviek) je prechodná chyba, stiahnutie sa zopakuje po 7 dňoch.
 
 ### 2026-12-25

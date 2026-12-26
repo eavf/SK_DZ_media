@@ -35,6 +35,18 @@ def test_date_not_guessed_from_footer():
     assert _date("<html><body><article>" + BODY + "</article><footer>Copyright 2013</footer></body></html>") == ""
 
 
+@pytest.mark.parametrize("time_tag,expected", [
+    ('<time class="entry-date published updated" datetime="2026-11-02T17:06:59+01:00">2 نوفمبر 2026</time>', "2026-11-02"),
+    ('<time class="entry-date published updated" datetime="2026-01-01T10:00:00+01:00">1 جانفي 2026</time>', "2026-01-01"),
+    ("", ""),       # na stránke je len rok → platí dátum z vyhľadávania
+])
+def test_copyright_year_is_not_a_date(time_tag, expected):
+    # sarih.dz #3636: článok z 2. 11. 2026 mal dátum 1. 1. 2026 a v štatistike bol v týždni od 29. 12. 2025
+    html = ('<html><head><meta itemprop="copyrightYear" content="2026"/></head><body><article>' + time_tag + BODY
+            + "</article></body></html>")
+    assert _date(html) == expected
+
+
 @pytest.mark.parametrize("html,search,expected", [
     ("2026-12-14 00:00:00", "2026-12-15 00:00:00", ("2026-12-14 00:00:00", "absolute")),
     ("2025-12-09 00:00:00", "2026-04-14 00:00:00", ("2025-12-09 00:00:00", "absolute")),   # Google našiel neskôr

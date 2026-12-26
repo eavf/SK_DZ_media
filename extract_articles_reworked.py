@@ -417,6 +417,10 @@ _EMBEDDED_ARTICLE_DATE_RE = re.compile(
     r'publish_date\\?":\\?"([^"\\]+)\\?",\\?"modified_date\\?":[^,]*,\\?"is_protected\\?":[^,]*,\\?"fulltext')
 
 
+# <meta itemprop="copyrightYear" content="2026">: knižnica z roka urobí 1. 1. 2026 a <time datetime="…"> už nehľadá (sarih.dz)
+_COPYRIGHT_YEAR_RE = re.compile(r"<meta\b[^>]*\bcopyrightYear\b[^>]*>", re.I)
+
+
 def html_published_date(html: str, meta: Any = None) -> str | None:
     """Dátum publikácie zo stránky (ISO), alebo None.
 
@@ -430,7 +434,12 @@ def html_published_date(html: str, meta: Any = None) -> str | None:
             return parse_dt(day.strftime("%Y-%m-%d"))
         except ValueError:
             pass
-    return parse_dt(getattr(meta, "date", None))
+    found = getattr(meta, "date", None)
+    if str(found or "").endswith("-01-01") and _COPYRIGHT_YEAR_RE.search(html or ""):
+        # bez roka autorských práv: presný dátum zo stránky (aj skutočný 1. január), inak None → dátum z vyhľadávania
+        meta = trafilatura.metadata.extract_metadata(_COPYRIGHT_YEAR_RE.sub("", html), extensive=False)
+        found = getattr(meta, "date", None)
+    return parse_dt(found)
 
 
 def choose_published(html_date: str | None, search_date: str | None) -> tuple[str | None, str | None]:

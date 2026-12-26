@@ -56,5 +56,6 @@ def test_errors_by_country_and_language():
     stats = {c["code"]: c for c in build_error_stats(rows)}
     assert [(e["label"], e["n"], e["pct"], e["langs"]) for e in stats["dz"]["errors"]] == [
         ("HTTP 403", 5, 100.0, [("francúzština", 4), ("arabčina", 1)]), ("TIMEOUT", 1, 20.0, [("neurčený", 1)])]
+    assert [e["hint"] for e in stats["dz"]["errors"]] == ["web odmieta automatické stiahnutie", "web neodpovedal včas"]
     assert stats["tn"]["total"] == 2 and stats["sn"]["errors"] == []
     assert [c["code"] for c in build_error_stats(rows, "tn")] == ["tn"]

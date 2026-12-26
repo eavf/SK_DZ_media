@@ -971,22 +971,26 @@ def error_label(fetch_error: str | None) -> str:
 
 
 _ERROR_HINTS = {
+    "HTTP 400": "web odmietol požiadavku ako chybnú (často neplatná adresa)",
     "HTTP 401": "web vyžaduje prihlásenie",
     "HTTP 403": "web odmieta automatické stiahnutie",
     "HTTP 404": "stránka neexistuje",
     "HTTP 410": "stránka bola zrušená",
     "HTTP 429": "web odmieta automatické stiahnutie (limit alebo overenie, že nie si robot)",
+    "HTTP 451": "web blokuje prístup z našej krajiny",
     "TIMEOUT": "web neodpovedal včas",
     "NETWORK_UNREACHABLE": "web alebo relé nedostupné",
     "ROBOT_CHECK": "web pýta overenie, že nie si robot",
     "EXTRACTION_EMPTY": "na stránke sa nenašiel text článku",
+    "JS_RENDER_REQUIRED": "text sa zobrazí až v prehliadači, automaticky sa nedá prečítať",
+    "AGGREGATOR": "stránka len preberá správy iných médií, text sa nesťahuje",
     "PDF_EXTRACTION_EMPTY": "PDF bez textu (sken)",
     "PDF_LEGACY_ENCODING": "PDF v starom kódovaní",
 }
 
 
 def error_hint(fetch_error: str | None) -> str:
-    """Slovné vysvetlenie chyby pre stránku Errors; neznáma chyba → ''."""
+    """Slovné vysvetlenie chyby pre stránky Errors a Štatistiky; neznáma chyba → ''."""
     label = error_label(fetch_error)
     return _ERROR_HINTS.get(label) or ("chyba na strane webu" if label.startswith("HTTP 5") else "")
 
@@ -1003,7 +1007,7 @@ def build_error_stats(rows, country: str = "all") -> list[dict]:
         top = max((sum(v.values()) for v in errors.values()), default=0)
         out.append({
             "code": code, "name": name, "total": sum(int(r["n"]) for r in items),
-            "errors": [{"label": label, "n": sum(langs.values()), "pct": round(sum(langs.values()) / top * 100, 1),
+            "errors": [{"label": label, "hint": error_hint(label), "n": sum(langs.values()), "pct": round(sum(langs.values()) / top * 100, 1),
                         "langs": sorted(langs.items(), key=lambda x: -x[1])}
                        for label, langs in sorted(errors.items(), key=lambda x: -sum(x[1].values()))],
         })
@@ -1296,6 +1300,8 @@ def stats():
         removed_stats=removed_stats,
         copy_stats=copy_stats,
         error_stats=error_stats,
+        error_label=error_label,
+        error_hint=error_hint,
         sk_timeline=sk_timeline,
         language_stats=language_stats,
         group_by_week=group_by_week,

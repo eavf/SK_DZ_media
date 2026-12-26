@@ -10,7 +10,8 @@ LONG = "HTTPError: 429 Client Error: Too Many Requests for url: https://elmaouid
 
 @pytest.mark.parametrize("error, label, hint", [
     (LONG, "HTTP 429", "robot"), ("HTTPError: 503 Server Error", "HTTP 503", "strane webu"),
-    ("NETWORK_UNREACHABLE", "NETWORK_UNREACHABLE", "relé"), ("ValueError: x", "ValueError", ""), (None, "", ""),
+    ("NETWORK_UNREACHABLE", "NETWORK_UNREACHABLE", "relé"), ("AGGREGATOR", "AGGREGATOR", "iných médií"),
+    ("ValueError: x", "ValueError", ""), (None, "", ""),
 ])
 def test_label_and_hint(error, label, hint):
     assert app_module.error_label(error) == label

@@ -51,6 +51,7 @@
   .lang-head { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:6px; }
   .lang-row { display:grid; grid-template-columns:1fr 130px; gap:3px 10px; padding:6px; border-radius:8px; color:var(--text); font-size:13px; }
   a.lang-row:hover, a.lang-row:focus-visible { background:rgba(255,255,255,.06); text-decoration:none; }
+  .lang-row.err-row { grid-template-columns:1fr auto; }
   .lang-num { text-align:right; }
   .lang-track { align-self:center; height:8px; border-radius:4px; background:rgba(255,255,255,.05); overflow:hidden; }
   .lang-fill { display:block; height:100%; min-width:3px; border-radius:0 4px 4px 0; background:#3987e5; }
@@ -233,8 +234,8 @@
       <div class="lang-card">
         <div class="lang-head"><strong>{{ c.name }}</strong><span class="small">chýb: {{ c.total }}</span></div>
         {% for e in c.errors %}
-        <div class="lang-row">
-          <span class="mono">{{ e.label }}</span>
+        <div class="lang-row err-row">
+          <span><span class="mono">{{ e.label }}</span>{% if e.hint %} <span class="small">– {{ e.hint }}</span>{% endif %}</span>
           <span class="lang-num mono">{{ e.n }}</span>
           <span class="lang-track" style="grid-column:1 / -1"><span class="lang-fill err" style="width:{{ e.pct }}%"></span></span>
           <span class="small" style="grid-column:1 / -1">{% for name, n in e.langs %}{{ name }}: {{ n }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
@@ -350,7 +351,7 @@
                     <div class="small"><a href="{{ a.url }}" target="_blank" rel="noopener">online ↗</a>
                     <span class="mono">• {{ a.last_seen_at }}</span></div>
                   {% endif %}
-                  {% if a.fetch_error %}<div class="small" style="color:var(--bad)">{{ a.fetch_error }}</div>{% endif %}
+                  {% if a.fetch_error %}{% set hint = error_hint(a.fetch_error) %}<div class="small" style="color:var(--bad)" title="{{ a.fetch_error }}">{{ error_label(a.fetch_error) }}{% if hint %} – {{ hint }}{% endif %}</div>{% endif %}
                 </div>
               </td>
               <td class="small">{{ a.published or "-" }}</td>

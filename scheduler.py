@@ -24,8 +24,10 @@ from datetime import date, datetime
 from email.message import EmailMessage
 from urllib.parse import urlparse
 
+import mailer
+import subscriptions
 import task_status
-from config.config import init_context
+from config.config import get_db_engine, init_context
 
 s, paths = init_context()
 
@@ -605,6 +607,44 @@ def send_notification(
         logger.error("Odoslanie emailu zlyhalo: %s", e)
 
 
+def subscriber_mail(articles: list[dict], reseen: list[dict], unverified: list[dict]) -> tuple[str, str] | None:
+    """(predmet, text) pre odberateľov: tie isté články ako v maile pre NOTIFY_TO, bez technických hlásení. Nič nové → None."""
+    if not (articles or reseen or unverified):
+        return None
+    lines = [f"Denný prehľad článkov DZ News, {datetime.now().strftime('%d.%m.%Y')}",
+             f"Nové články: {len(articles)}, znova nájdené: {len(reseen)}"]
+    if articles:
+        lines += [""] + _country_lines(articles, lambda i, a: _article_lines(i, a, snippet=True))
+    empty = _empty_countries(articles + unverified)
+    if empty:
+        lines += ["", empty]
+    if unverified:
+        lines += ["", f"--- Text sa nepodarilo stiahnuť, spomínajú Slovensko ({len(unverified)}) ---"]
+        lines += _country_lines(unverified, lambda i, a: _article_lines(i, {**a, "ai": None}))
+    if reseen:
+        lines += ["", f"--- Znova nájdené staršie články ({len(reseen)}) ---"]
+        lines += _country_lines(reseen, _article_lines)
+    lines += ["", "--", "Tento e-mail dostávaš, lebo máš v DZ News zapnutý denný prehľad. Vypneš ho v aplikácii: Môj účet."]
+    return f"DZ News – denný prehľad: nové články {len(articles)}", "\n".join(lines)
+
+
+def send_subscribers(articles: list[dict], reseen: list[dict], unverified: list[dict]) -> None:
+    """Každému odberateľovi samostatný e-mail (adresy ostatných nevidí). Nikdy nezhodí pipeline."""
+    try:
+        with get_db_engine().connect() as conn:
+            if not subscriptions.subscriptions_ready(conn):
+                return
+            to = subscriptions.recipients(conn, s.notify_to)
+        mail = subscriber_mail(articles, reseen, unverified) if to else None
+        if not mail:
+            logger.info("Denný prehľad odberateľom: nič na odoslanie (odberateľov: %s).", len(to))
+            return
+        sent = sum(mailer.send(address, *mail) for address in to)
+        (logger.info if sent == len(to) else logger.error)("Denný prehľad odberateľom: odoslané %s z %s.", sent, len(to))
+    except Exception as e:
+        logger.error("Denný prehľad odberateľom zlyhal: %s", type(e).__name__)
+
+
 _INGEST_RE = __import__("re").compile(r"inserted=(\d+).*?updated=(\d+).*?run_id=(\d+)")
 
 
@@ -717,6 +757,7 @@ def run_pipeline() -> None:
         breakdown = fetch_breakdown(run_ids, run_start) if run_ids else ({}, {})
         send_notification(inserted, updated, failed_step, articles, reseen, unverified, search_errors, breakdown,
                           service_problems(), language_report(), flooding_sites(), official_sites_report())
+        send_subscribers(articles, reseen, unverified)
         logger.info("=== Pipeline hotová — nových: %s, aktualizovaných: %s ===", inserted, updated)
     else:
         send_notification(0, 0, failed_step, [], [], service_errors=service_problems())

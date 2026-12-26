@@ -106,6 +106,7 @@
           {% if u.must_change_password %}
             <span class="pill warn" style="margin-left:6px" title="Pri ďalšej akcii si musí zmeniť heslo">musí zmeniť heslo</span>
           {% endif %}
+          {% if u.daily_email %}<span class="pill" style="margin-left:6px" title="Má zapnutý denný prehľad článkov">denný e-mail</span>{% endif %}
           {% set k = contacts.get(u.id) %}
           {% if k %}<div class="small">{{ k.full_name }}{% if k.organization %} · {{ k.organization }}{% endif %}<br>schválil {{ k.decided_by }}</div>{% endif %}
         </td>
@@ -159,7 +160,7 @@
             </form>
             {% if u.password_changed_at %}<div class="small">zmenené {{ u.password_changed_at }}</div>{% endif %}
           {% else %}
-            <a class="small" href="/account/password">Zmeniť heslo</a>
+            <a class="small" href="/account/password">Môj účet</a>
           {% endif %}
         </td>
 

@@ -49,7 +49,7 @@ def db(monkeypatch):
     event.listen(engine, "connect", lambda c, _: c.execute("PRAGMA foreign_keys=ON"))
     with engine.begin() as c:
         c.execute(text("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT UNIQUE COLLATE NOCASE, password_hash TEXT, role TEXT, "
-                       "created_at TEXT DEFAULT CURRENT_TIMESTAMP, must_change_password INT DEFAULT 0, password_changed_at TEXT, email TEXT)"))
+                       "created_at TEXT DEFAULT CURRENT_TIMESTAMP, must_change_password INT DEFAULT 0, password_changed_at TEXT, email TEXT, daily_email INT DEFAULT 0)"))
         c.execute(text("CREATE TABLE account_requests (id INTEGER PRIMARY KEY, username TEXT UNIQUE COLLATE NOCASE, password_hash TEXT, "
                        "full_name TEXT, email TEXT, organization TEXT, reason TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, "
                        "user_id INT REFERENCES users(id) ON DELETE CASCADE, decided_at TEXT, decided_by TEXT)"))
@@ -58,6 +58,7 @@ def db(monkeypatch):
     monkeypatch.setattr(app_module, "get_db_engine", lambda: Engine(engine))
     monkeypatch.setattr(app_module, "_password_columns_ready", True)
     monkeypatch.setattr(ar, "_ready", True)
+    monkeypatch.setattr(app_module.subscriptions, "_ready", True)
     monkeypatch.setitem(app_module.app.config, "SECRET_KEY", "test-secret")
     return lambda sql: [tuple(r) for r in engine.connect().execute(text(sql))]
 

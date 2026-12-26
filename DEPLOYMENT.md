@@ -225,6 +225,7 @@ mariadb -u root -p dz_news < migrations/004_ai_relevance.sql             # AI n�
 mariadb -u root -p dz_news < migrations/005_user_password_change.sql     # vynútená zmena hesla
 mariadb -u root -p dz_news < migrations/006_countries.sql               # krajiny článkov
 mariadb -u root -p dz_news < migrations/007_account_requests.sql        # žiadosti o účet
+mariadb -u root -p dz_news < migrations/008_daily_email.sql             # odber denného e-mailu
 ```
 
 Potom vytvor používateľa pre aplikáciu (nahraď `CHANGE_ME` vlastným heslom):
@@ -289,6 +290,7 @@ sudo /usr/local/bin/docker exec -it dz-app python create_admin.py
 | `005_user_password_change.sql` | stĺpce `users.must_change_password`, `password_changed_at` — vynútená zmena hesla adminom; bez nej funguje len zmena vlastného hesla |
 | `006_countries.sql` | stĺpec `sources.country`, tabuľka `article_countries`; doterajšie články dostanú Alžírsko — **spusti pred nasadením verzie s krajinami**, inak sa články nových krajín z prvých behov označia ako alžírske |
 | `007_account_requests.sql` | stĺpec `users.email` a tabuľka `account_requests` (žiadosti o účet z `/register`); bez nej sa e-maily ani odkaz „Požiadať o účet“ nezobrazia |
+| `008_daily_email.sql` | stĺpec `users.daily_email` (odber denného prehľadu v „Môj účet“, po 007); bez neho chodí denný e-mail len na `NOTIFY_TO` |
 
 Príklad (003) — vlož do phpMyAdmin → SQL:
 

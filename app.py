@@ -28,6 +28,7 @@ import config.config as _config_mod
 import account_requests
 import countries
 import mailer
+import subscriptions
 import task_status
 from text_filters import (
     FILTER_LANGUAGES, RARE_LANGUAGES, TAMAZIGHT, language_name, needs_translation, slovak_context_terms,
@@ -195,6 +196,16 @@ def _account_requests_ready() -> bool:
             return account_requests.requests_ready(conn)
     except Exception:
         logger.exception("Žiadosti o účet: stav tabuľky sa nepodarilo zistiť")
+        return False
+
+
+def _subscriptions_ready() -> bool:
+    """Dá sa odoberať denný prehľad (migrácia 008)? Chyba DB nesmie zhodiť stránku účtu."""
+    try:
+        with get_db_engine().connect() as conn:
+            return subscriptions.subscriptions_ready(conn)
+    except Exception:
+        logger.exception("Odber denného prehľadu: stav tabuľky sa nepodarilo zistiť")
         return False
 
 
@@ -2446,7 +2457,8 @@ def users_page():
         ready = password_columns_ready(conn)
         cols = "must_change_password, password_changed_at" if ready else "0 AS must_change_password, NULL AS password_changed_at"
         rows = conn.execute(text(f"""
-            SELECT id, username, role, created_at, {"email" if requests_ready else "NULL AS email"}, {cols}
+            SELECT id, username, role, created_at, {"email" if requests_ready else "NULL AS email"},
+                   {"daily_email" if _subscriptions_ready() else "0 AS daily_email"}, {cols}
             FROM users
             ORDER BY role DESC, username
         """)).mappings().fetchall()
@@ -2526,7 +2538,7 @@ def account_request_reject(request_id: int):
 def user_force_password(user_id: int):
     """Vynúti (alebo zruší) zmenu hesla pri ďalšej požiadavke používateľa."""
     if user_id == current_user.id:
-        flash("Vlastné heslo si zmeň cez „Zmeniť heslo“ v hornom menu.", "warn")
+        flash("Vlastné heslo si zmeň cez „Môj účet“ v hornom menu.", "warn")
         return redirect(url_for("users_page"))
     force = 1 if request.form.get("force", "1") == "1" else 0
     engine = get_db_engine()
@@ -2549,7 +2561,7 @@ def user_force_password(user_id: int):
 def user_reset_password(user_id: int):
     """Admin nastaví dočasné heslo; po migrácii 005 si ho používateľ musí pri prihlásení zmeniť."""
     if user_id == current_user.id:
-        flash("Vlastné heslo si zmeň cez „Zmeniť heslo“ v hornom menu.", "warn")
+        flash("Vlastné heslo si zmeň cez „Môj účet“ v hornom menu.", "warn")
         return redirect(url_for("users_page"))
     new = request.form.get("password", "")
     if len(new) < MIN_PASSWORD_LEN:
@@ -2742,7 +2754,29 @@ def account_password():
         logger.info("Password changed: username=%s", current_user.username)
         flash("Heslo bolo zmenené.", "ok")
         return redirect(url_for("dashboard"))
-    return render_template("account_password.html", min_len=MIN_PASSWORD_LEN)
+    subscription = None
+    if _subscriptions_ready():
+        with get_db_engine().connect() as conn:
+            subscription = subscriptions.get(conn, current_user.id)
+    return render_template("account_password.html", min_len=MIN_PASSWORD_LEN, subscription=subscription)
+
+
+@app.post("/account/daily-email")
+@user_required
+def account_daily_email():
+    """Používateľ si zapne alebo vypne denný prehľad článkov na e-mail svojho účtu."""
+    on = request.form.get("on") == "1"
+    if not _subscriptions_ready():
+        flash("Odber zatiaľ nie je dostupný (migrácia 008_daily_email.sql).", "warn")
+        return redirect(url_for("account_password"))
+    with get_db_engine().begin() as conn:
+        ok = subscriptions.set_daily(conn, current_user.id, on)
+    if not ok:
+        flash("Tvoj účet nemá e-mail. Popros administrátora, aby ho doplnil.", "warn")
+    else:
+        logger.info("Daily email %s: username=%s", "on" if on else "off", current_user.username)
+        flash("Denný prehľad je zapnutý, príde po najbližšom dennom behu." if on else "Denný prehľad je vypnutý.", "ok")
+    return redirect(url_for("account_password"))
 
 
 @app.post("/logout")

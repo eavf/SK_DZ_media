@@ -80,6 +80,7 @@ def db(monkeypatch):
     monkeypatch.setattr(app_module, "get_db_engine", lambda: engine)
     monkeypatch.setattr(app_module, "_password_columns_ready", False)
     monkeypatch.setattr(app_module.account_requests, "_ready", False)
+    monkeypatch.setattr(app_module.subscriptions, "_ready", False)
     monkeypatch.setitem(app_module.app.config, "SECRET_KEY", "test-secret")
     monkeypatch.setitem(app_module.app.config, "TESTING", True)
     return fake

@@ -1,4 +1,7 @@
-"""Odoslanie jedného e-mailu cez SMTP z .env (žiadosti o účet). Denný súhrn posiela scheduler.send_notification()."""
+"""Odoslanie jedného e-mailu cez SMTP z .env (žiadosti o účet, denný prehľad odberateľom).
+
+Úplný denný súhrn na NOTIFY_TO posiela scheduler.send_notification().
+"""
 from __future__ import annotations
 
 import base64

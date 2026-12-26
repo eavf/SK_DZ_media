@@ -20,6 +20,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 import urllib3
 import requests
@@ -89,9 +90,15 @@ _MENU_RE = re.compile(r"\W*(République Algérienne Démocratique et Populaire|P
                       r"|الجمهورية الجزائرية الديمقراطية الشعبية)\s*\n")
 
 
+def is_site_menu(url: str | None, content: str | None) -> bool:
+    """Uložený text stránky ministerstva alebo veľvyslanectva Alžírska je len menu webu (na všetkých stránkach rovnaké)."""
+    host = (urlparse(url or "").hostname or "").lower()
+    return f".{host}".endswith(".mfa.gov.dz") and bool(_MENU_RE.match(content or ""))
+
+
 def has_menu_instead_of_text(url: str | None, content: str | None) -> bool:
     """Správa stiahnutá pred 26. 12. 2026, kde sa ako text uložilo menu webu (opraví ju nové stiahnutie)."""
-    return bool(_ARTICLE_URL_RE.match(url or "") and _MENU_RE.match(content or ""))
+    return bool(_ARTICLE_URL_RE.match(url or "")) and is_site_menu(url, content)
 
 
 def _embedded_article(page_html: str) -> dict:

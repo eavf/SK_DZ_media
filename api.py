@@ -25,6 +25,7 @@ from sqlalchemy import bindparam, text
 
 import countries
 from config.config import get_db_engine, get_settings
+from search_mfa_gov import is_site_menu
 from text_filters import COPY_CONTAINMENT, COPY_MIN_SHINGLES, shingles
 
 api = Blueprint("api", __name__, url_prefix="/api")
@@ -159,7 +160,9 @@ def group_copies(items: list) -> list:
         return i
 
     # PDF = celé číslo novín (veľa článkov) — prebratý článok v ňom nie je kópia celého PDF
-    big = [i for i, x in enumerate(sh) if len(x) >= COPY_MIN_SHINGLES and not _is_pdf(items[i][0])]
+    # menu webu MZV Alžírska uložené namiesto textu je na všetkých stránkach rovnaké — nie sú to kópie
+    big = [i for i, x in enumerate(sh) if len(x) >= COPY_MIN_SHINGLES and not _is_pdf(items[i][0])
+           and not is_site_menu(items[i][0]["final_url"] or items[i][0]["url"], items[i][0]["content_text"])]
     # kandidáti cez index: kópia s ≥ 80 % spoločných n-gramov takmer iste obsahuje aj niektorý
     # z 12 najmenších hashov kratšieho textu → netreba porovnávať každý s každým
     index: dict[int, list[int]] = {}

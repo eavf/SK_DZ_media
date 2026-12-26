@@ -84,11 +84,20 @@
   <!-- Celkové štatistiky -->
   <div class="box">
     <h2>Celkové štatistiky {% if days > 0 %}— posledných {{ days }} dní{% else %}— celá databáza{% endif %}</h2>
+    <div class="small" style="margin-top:6px">
+      Nevyradené články, ktoré sa v tomto období objavili vo vyhľadávaní (aj staršie, nájdené znova).
+    </div>
     <div class="stat-grid">
       <div class="stat-card">
         <div class="num">{{ general.total or 0 }}</div>
         <div class="lbl">Článkov celkom</div>
       </div>
+      {% if days > 0 %}
+      <div class="stat-card">
+        <div class="num">{{ general.new_count or 0 }}</div>
+        <div class="lbl">Z toho nových</div>
+      </div>
+      {% endif %}
       <div class="stat-card">
         <div class="num">{{ general.extracted or 0 }}</div>
         <div class="lbl">Extrahovaných</div>
@@ -110,14 +119,16 @@
         <div class="lbl">Neoznačené</div>
       </div>
       <div class="stat-card">
-        <div class="num">{{ general.deleted or 0 }}</div>
-        <div class="lbl">Soft-deleted</div>
-      </div>
-      <div class="stat-card">
         <div class="num">{{ general.source_count or 0 }}</div>
         <div class="lbl">Zdrojov</div>
       </div>
     </div>
+    {% if removed_stats.total %}
+    <div class="small" style="margin-top:10px">
+      Vyradené, hore nezapočítané: <strong>{{ removed_stats.total }}</strong>
+      ({% for label, n in removed_stats.reasons %}{{ label }}: {{ n }}{% if not loop.last %} · {% endif %}{% endfor %})
+    </div>
+    {% endif %}
   </div>
 
   <div class="hr"></div>
@@ -159,6 +170,21 @@
           <span><span class="legend-dot seg-{{ part }}"></span>{% if n %}<a title="Zobraziť články za celé obdobie grafu"
             href="/browse?days=0&extraction=all&sk=1&rel={{ rel }}&del=0&av=1&c={{ country }}&pub_from={{ sk_timeline[0].day }}&pub_to={{ sk_timeline[-1].last_day }}">{{ name }}: <strong>{{ n }}</strong></a>{% else %}{{ name }}: <strong>0</strong>{% endif %}</span>
         {% endfor %}
+      </div>
+      <div class="small" style="margin-top:8px">
+        {% if copy_stats.copies %}
+        <details>
+          <summary>Z toho kópie: <strong>{{ copy_stats.copies }}</strong>
+            (prevzaté iným webom: {{ copy_stats.other_site }}, ten istý web: {{ copy_stats.same_site }})</summary>
+          Rovnaký alebo takmer rovnaký text pod inou adresou. V grafe sa počíta každý článok zvlášť.
+          <ul>
+            {% for g in copy_stats.groups %}
+            <li>{{ g.title or "(bez názvu)" }} –
+              {% for r in g.articles %}<a href="/article/{{ r.id }}">{{ r.domain }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</li>
+            {% endfor %}
+          </ul>
+        </details>
+        {% else %}Z toho kópie: 0{% endif %}
       </div>
     {% else %}
       <div class="small">Žiadne dáta pre zvolené obdobie.</div>

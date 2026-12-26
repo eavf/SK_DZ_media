@@ -967,6 +967,46 @@ def build_language_stats(rows, country: str = "all") -> list[dict]:
     return out
 
 
+# Prečo je článok vyradený (deleted_at); poradie = priorita, poznámky zapisuje extrakcia a source_relink.py.
+# Vyradenie bez zmienky o Slovensku nemá poznámku, preto sa nedá odlíšiť od ručného zmazania.
+REMOVED_REASON_SQL = """CASE
+    WHEN a.ai_label = 'sport' THEN 'sport'
+    WHEN a.relevance_note LIKE 'auto: duplikát%' THEN 'duplicate'
+    WHEN a.relevance_note LIKE 'auto: PDF%' THEN 'pdf'
+    ELSE 'other' END"""
+REMOVED_LABELS = {
+    "other": "bez zmienky o Slovensku alebo zmazané ručne",
+    "duplicate": "duplikát",
+    "sport": "šport (AI)",
+    "pdf": "nečitateľné PDF",
+}
+
+
+def build_removed_stats(rows) -> dict:
+    """Vyradené články podľa dôvodu. rows: reason, n → {total, reasons: [(názov, počet)]} od najčastejšieho."""
+    counts = {r["reason"]: int(r["n"]) for r in rows}
+    return {"total": sum(counts.values()),
+            "reasons": [(REMOVED_LABELS[k], n) for k, n in sorted(counts.items(), key=lambda x: -x[1])]}
+
+
+def build_copy_stats(rows) -> dict:
+    """Kópie medzi článkami grafu: ten istý text pod inou adresou (rovnaké pravidlá ako v API, api.group_copies).
+
+    copies = články navyše (skupina 3 rovnakých = 2 kópie), other_site = z toho prevzaté iným webom.
+    """
+    from api import group_copies
+    groups = []
+    for main, _, copies in group_copies([(r, None) for r in rows]):
+        if copies:
+            members = sorted([main, *copies], key=lambda r: r["id"])
+            groups.append({"title": main["title"], "articles": members,
+                           "other_site": len({r["domain"] for r in members}) - 1})
+    groups.sort(key=lambda g: (-len(g["articles"]), -g["articles"][-1]["id"]))
+    copies = sum(len(g["articles"]) - 1 for g in groups)
+    other_site = sum(g["other_site"] for g in groups)
+    return {"copies": copies, "other_site": other_site, "same_site": copies - other_site, "groups": groups}
+
+
 @app.get("/stats")
 def stats():
     domain = (request.args.get("domain") or "").strip().lower()
@@ -983,18 +1023,26 @@ def stats():
         totals = conn.execute(text(f"""
             SELECT
                 COUNT(*) AS total,
+                SUM(CASE WHEN a.first_seen_at >= :cutoff THEN 1 ELSE 0 END) AS new_count,
                 SUM(a.extraction_ok) AS extracted,
                 SUM(CASE WHEN a.fetch_error IS NOT NULL AND TRIM(a.fetch_error) <> '' THEN 1 ELSE 0 END) AS with_errors,
                 SUM(CASE WHEN a.relevance = 1 THEN 1 ELSE 0 END) AS rel_pos,
                 SUM(CASE WHEN a.relevance = 0 THEN 1 ELSE 0 END) AS rel_neg,
                 SUM(CASE WHEN a.relevance IS NULL THEN 1 ELSE 0 END) AS rel_null,
-                SUM(CASE WHEN a.deleted_at IS NOT NULL THEN 1 ELSE 0 END) AS deleted,
                 COUNT(DISTINCT a.source_id) AS source_count
             FROM articles a
             JOIN sources s ON s.id = a.source_id
-            WHERE a.last_seen_at >= :cutoff{c_sql}
+            WHERE a.deleted_at IS NULL AND a.last_seen_at >= :cutoff{c_sql}
         """), {"cutoff": cutoff, **c_params}).mappings().one()
+        removed_rows = conn.execute(text(f"""
+            SELECT {REMOVED_REASON_SQL} AS reason, COUNT(*) AS n
+            FROM articles a
+            JOIN sources s ON s.id = a.source_id
+            WHERE a.deleted_at IS NOT NULL AND a.last_seen_at >= :cutoff{c_sql}
+            GROUP BY 1
+        """), {"cutoff": cutoff, **c_params}).mappings().all()
     general = dict(totals)
+    removed_stats = build_removed_stats(removed_rows)
 
     # --- Jazyky textov po krajinách (podľa prepínača; „Všetky“ = každá krajina zvlášť) ---
     with engine.begin() as conn:
@@ -1069,6 +1117,18 @@ def stats():
         """), tl_params).mappings().all()
 
     sk_timeline = build_sk_timeline(tl_rows, chart_start, today, group_by_week)
+
+    # Kópie medzi článkami grafu (rovnaké podmienky)
+    with engine.begin() as conn:
+        copy_rows = conn.execute(text(f"""
+            SELECT a.id, a.title, a.url, a.final_url, a.content_text, s.domain
+            FROM articles a
+            JOIN sources s ON s.id = a.source_id
+            WHERE {sk_condition}{c_sql}
+              AND a.deleted_at IS NULL AND a.content_text IS NOT NULL
+              AND {PUB_DATE_SQL} >= :chart_start
+        """), tl_params).mappings().all()
+    copy_stats = build_copy_stats(copy_rows)
 
     # 1) TOP 10 (vždy, bez domain filtra)
     with engine.begin() as conn:
@@ -1175,6 +1235,8 @@ def stats():
         total_saved=total_saved,
         total_saved_all=int(total_saved_all),
         general=general,
+        removed_stats=removed_stats,
+        copy_stats=copy_stats,
         error_stats=error_stats,
         sk_timeline=sk_timeline,
         language_stats=language_stats,

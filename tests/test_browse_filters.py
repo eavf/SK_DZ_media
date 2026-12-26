@@ -72,6 +72,8 @@ def test_run_and_state_kept_in_export_links(env):
     ("state=failed", app_module._extract_state_sql("failed")),
     ("pub_from=2026-12-14", f"{app_module.PUB_DATE_SQL} >= :pub_from"),
     ("pub_to=2026-12-14", f"{app_module.PUB_DATE_SQL} <= :pub_to"),
+    ("lang=ber", f"{app_module.LANG_SQL} = :lang"),
+    ("lang=other", f"{app_module.LANG_SQL} NOT IN ('ar', 'fr', 'en', 'ber')"),
 ])
 def test_export_uses_list_filters(env, func, query, expected):
     _, sqls = env
@@ -99,3 +101,17 @@ def test_invalid_publication_date_is_ignored(env):
     client, sqls = env
     assert client.get("/browse?pub_from=xx&pub_to=2026-13-45").status_code == 200
     assert not any(":pub_" in s for s in sqls)
+
+
+def test_language_filter_has_pill_and_is_kept(env):
+    html = env[0].get("/browse?lang=ber&run=run_X&state=pending&pub_from=2026-12-14").get_data(as_text=True)
+    assert "jazyk: tamazight (berberčina)" in topbar(html)
+    links = re.findall(r'href="(/export/[^"]+|/browse\?days=[^"]+)"', html)
+    assert len(links) == 5 and all("&lang=ber" in link for link in links)
+    assert '["lang", "ber"]' in html and '<option value="ber" selected>' in html
+
+
+def test_invalid_language_is_ignored(env):
+    client, sqls = env
+    assert client.get("/browse?lang=x';--").status_code == 200
+    assert not any("= :lang" in s for s in sqls)

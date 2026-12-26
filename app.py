@@ -25,7 +25,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from config.config import get_db_engine, require, init_context, get_settings
 import config.config as _config_mod
 import countries
-from text_filters import TAMAZIGHT, slovak_context_terms
+from text_filters import FILTER_LANGUAGES, RARE_LANGUAGES, TAMAZIGHT, language_name, slovak_context_terms
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 load_dotenv()
@@ -421,6 +421,16 @@ def parse_run_filter(run: str | None, rstate: str | None) -> tuple[str | None, s
 PUB_DATE_SQL = "COALESCE(DATE(a.published_at_real), DATE(STR_TO_DATE(a.published_at_text, '%Y-%m-%d')))"
 
 
+# Jazyk článku: zo stiahnutého textu, inak odhad z titulku pri vyhľadávaní
+LANG_SQL = "COALESCE(NULLIF(a.lang_detected, ''), NULLIF(a.language, ''))"
+
+
+def selected_lang() -> str | None:
+    """Filter jazyka z parametra lang: kód jazyka | 'other' = iné ako FILTER_LANGUAGES; neplatný sa ignoruje."""
+    value = (request.args.get("lang") or "").strip().lower()
+    return value if re.fullmatch(r"[a-z]{2,3}(-[a-z]{2,4})?|other", value) else None
+
+
 def selected_pub_range() -> tuple[date | None, date | None]:
     """Obdobie publikácie z parametrov pub_from/pub_to (YYYY-MM-DD, vrátane); neplatný dátum sa ignoruje."""
     def parse(name: str) -> date | None:
@@ -434,7 +444,7 @@ def selected_pub_range() -> tuple[date | None, date | None]:
 def build_filters(days: int, extraction: str, only_slovak: bool, relevance: str, include_deleted: bool, include_avoided: bool,
                   only_ai_sport: bool = False, run: str | None = None, run_state: str | None = None,
                   extract_state: str | None = None, ai_relevance: str | None = None, country: str | None = None,
-                  pub_from: date | None = None, pub_to: date | None = None):
+                  pub_from: date | None = None, pub_to: date | None = None, lang: str | None = None):
     """
     Zostaví WHERE klauzulu pre browse/export.
 
@@ -449,6 +459,7 @@ def build_filters(days: int, extraction: str, only_slovak: bool, relevance: str,
     ai_relevance:    '1' | '0' | 'none' — AI návrh relevancie (ai_relevance.py); None = bez filtra
     country:         kód krajiny | 'none' nezaradené | 'all' / None = bez filtra (countries.py)
     pub_from/pub_to: deň publikácie od/do vrátane (preklik zo stĺpca grafu na /stats)
+    lang:            kód jazyka | 'other' iné ako FILTER_LANGUAGES
 
     Tlačítká na browse.html:
       Reset        — days=0, extraction=all, rel=1_or_null, del=0, av=0  (default pri /browse)
@@ -497,6 +508,12 @@ def build_filters(days: int, extraction: str, only_slovak: bool, relevance: str,
         where.append(f"{PUB_DATE_SQL} <= :pub_to")
         params["pub_to"] = pub_to
 
+    if lang == "other":
+        where.append(f"{LANG_SQL} NOT IN ({', '.join(repr(c) for c in FILTER_LANGUAGES)})")
+    elif lang:
+        where.append(f"{LANG_SQL} = :lang")
+        params["lang"] = lang
+
     if extraction == "unextracted":
         where.append("a.content_text IS NULL")
     elif extraction == "ok":
@@ -534,7 +551,7 @@ def browse_q_from_request():
     Vytiahne len browse filtre (days/extraction/sk/rel/del/av/run/rstate/c) z requestu.
     Funguje pre GET aj POST, lebo request.values = args + form.
     """
-    allowed = {"days", "extraction", "sk", "rel", "del", "av", "run", "rstate", "state", "ai", "c", "pub_from", "pub_to"}
+    allowed = {"days", "extraction", "sk", "rel", "del", "av", "run", "rstate", "state", "ai", "c", "pub_from", "pub_to", "lang"}
     q = request.values.to_dict(flat=True)
     return {k: v for k, v in q.items() if k in allowed}
 
@@ -673,12 +690,14 @@ def browse():
     g.country_active = country
     ai_filter = selected_ai_filter(ai_ready)
     pub_from, pub_to = selected_pub_range()
+    lang = selected_lang()
 
     where_sql, params = build_filters(days, extraction, only_slovak, relevance, include_deleted, include_avoided, only_ai_sport,
                                       run=run, run_state=rstate, extract_state=state, ai_relevance=ai_filter, country=country,
-                                      pub_from=pub_from, pub_to=pub_to)
+                                      pub_from=pub_from, pub_to=pub_to,
+                                      lang=lang)
 
-    limit = 300 if days > 0 or extraction == "all" else 100
+    limit = 300 if days > 0 or extraction == "all" or lang else 100
     sql = f"""
         SELECT
             a.id,
@@ -753,6 +772,9 @@ def browse():
         ai_filter=ai_filter,
         pub_from=pub_from,
         pub_to=pub_to,
+        lang=lang,
+        lang_label="iné" if lang == "other" else language_name(lang),
+        lang_options=[(c, language_name(c)) for c in FILTER_LANGUAGES] + [("other", "iné")],
         country=country,
         with_countries=with_countries,
         row_countries=row_countries,
@@ -890,6 +912,59 @@ def build_sk_timeline(rows, start: date, end: date, by_week: bool) -> list[dict]
     return out
 
 
+def _group_by_country(rows, country: str) -> list[tuple[str, str, list]]:
+    """[(kód, názov, riadky)]: zvolená krajina (aj prázdna), pri 'all' všetky a za nimi nezaradené, ak nejaké sú."""
+    names = {**countries.names(), "none": "Nezaradené"}
+    groups: dict[str, list] = {c: [] for c in names}
+    for r in rows:
+        groups.setdefault(r["country"], []).append(r)
+    return [(c, names.get(c, c), items) for c, items in groups.items()
+            if (c == country if country != "all" else c != "none" or items)]
+
+
+def error_label(fetch_error: str | None) -> str:
+    """Skupina chyby: 'HTTPError: 403 …' → 'HTTP 403', inak text pred dvojbodkou."""
+    fe = fetch_error or ""
+    m = re.search(r"(\d{3})", fe)
+    if fe.startswith("HTTPError") and m:
+        return f"HTTP {m.group(1)}"
+    return fe.split(":")[0].strip() or fe[:40]
+
+
+def build_error_stats(rows, country: str = "all") -> list[dict]:
+    """Chyby sťahovania po krajinách, pri každej chybe počty podľa jazyka. rows: country, lang, fetch_error, n."""
+    out = []
+    for code, name, items in _group_by_country(rows, country):
+        errors: dict[str, dict[str, int]] = {}
+        for r in items:
+            langs = errors.setdefault(error_label(r["fetch_error"]), {})
+            lang = language_name(r["lang"])
+            langs[lang] = langs.get(lang, 0) + int(r["n"])
+        top = max((sum(v.values()) for v in errors.values()), default=0)
+        out.append({
+            "code": code, "name": name, "total": sum(int(r["n"]) for r in items),
+            "errors": [{"label": label, "n": sum(langs.values()), "pct": round(sum(langs.values()) / top * 100, 1),
+                        "langs": sorted(langs.items(), key=lambda x: -x[1])}
+                       for label, langs in sorted(errors.items(), key=lambda x: -sum(x[1].values()))],
+        })
+    return out
+
+
+def build_language_stats(rows, country: str = "all") -> list[dict]:
+    """Jazyky textov po krajinách: zvolená krajina (aj prázdna), pri 'all' všetky a za nimi nezaradené, ak nejaké sú.
+
+    rows: country, lang, n, rel. Článok patriaci viacerým krajinám sa počíta v každej z nich.
+    """
+    out = []
+    for code, name, items in _group_by_country(rows, country):
+        total = sum(int(r["n"]) for r in items)
+        langs = [{"code": r["lang"], "name": language_name(r["lang"]), "n": int(r["n"]), "rel": int(r["rel"] or 0),
+                  "pct": round(int(r["n"]) / total * 100, 1), "rare": r["lang"] in RARE_LANGUAGES, "check": bool(r["lang"]) and r["lang"] not in FILTER_LANGUAGES}
+                 for r in sorted(items, key=lambda r: -int(r["n"]))]
+        out.append({"code": code, "name": name, "total": total, "langs": langs})
+    return out
+
+
 @app.get("/stats")
 def stats():
     domain = (request.args.get("domain") or "").strip().lower()
@@ -919,29 +994,34 @@ def stats():
         """), {"cutoff": cutoff, **c_params}).mappings().one()
     general = dict(totals)
 
-    # --- Rozloženie chýb ---
+    # --- Jazyky textov po krajinách (podľa prepínača; „Všetky“ = každá krajina zvlášť) ---
     with engine.begin() as conn:
-        err_raw = conn.execute(text(f"""
-            SELECT a.fetch_error, COUNT(*) AS cnt
+        with_countries = countries.countries_ready(conn)
+        stats_country = selected_country() if with_countries else "dz"
+        country_col = "COALESCE(ac.country, 'none')" if with_countries else "'dz'"
+        country_join = "LEFT JOIN article_countries ac ON ac.article_id = a.id" if with_countries else ""
+        lang_rows = conn.execute(text(f"""
+            SELECT {country_col} AS country, {LANG_SQL} AS lang,
+                   COUNT(*) AS n, SUM(CASE WHEN a.relevance = 1 THEN 1 ELSE 0 END) AS rel
             FROM articles a
+            {country_join}
+            WHERE a.deleted_at IS NULL AND a.extraction_ok = 1 AND a.last_seen_at >= :cutoff
+            GROUP BY 1, 2
+        """), {"cutoff": cutoff}).mappings().all()
+    language_stats = build_language_stats(lang_rows, stats_country)
+
+    # --- Rozloženie chýb po krajinách a jazykoch (bez textu je jazyk odhad z titulku) ---
+    with engine.begin() as conn:
+        err_rows = conn.execute(text(f"""
+            SELECT {country_col} AS country, {LANG_SQL} AS lang, a.fetch_error, COUNT(*) AS n
+            FROM articles a
+            {country_join}
             WHERE a.fetch_error IS NOT NULL AND TRIM(a.fetch_error) <> ''
               AND a.deleted_at IS NULL
-              AND a.last_seen_at >= :cutoff{c_sql}
-            GROUP BY a.fetch_error
-            ORDER BY cnt DESC
-        """), {"cutoff": cutoff, **c_params}).mappings().all()
-
-    from collections import defaultdict
-    agg: dict = defaultdict(int)
-    for r in err_raw:
-        fe = r["fetch_error"] or ""
-        m = re.search(r"(\d{3})", fe)
-        if fe.startswith("HTTPError") and m:
-            label_key = f"HTTP {m.group(1)}"
-        else:
-            label_key = fe.split(":")[0].strip() or fe[:40]
-        agg[label_key] += int(r["cnt"])
-    error_dist = sorted([{"label": k, "cnt": v} for k, v in agg.items()], key=lambda x: -x["cnt"])
+              AND a.last_seen_at >= :cutoff
+            GROUP BY 1, 2, 3
+        """), {"cutoff": cutoff}).mappings().all()
+    error_stats = build_error_stats(err_rows, stats_country)
 
     # --- SK timeline ---
     # LIKE podmienky z SLOVAK_TERMS (rovnaká logika ako browse SK filter)
@@ -1093,8 +1173,9 @@ def stats():
         total_saved=total_saved,
         total_saved_all=int(total_saved_all),
         general=general,
-        error_dist=error_dist,
+        error_stats=error_stats,
         sk_timeline=sk_timeline,
+        language_stats=language_stats,
         group_by_week=group_by_week,
         country=selected_country(),
     )
@@ -1168,6 +1249,7 @@ def export_csv():
     errors_only = request.args.get("errors_only", "0") == "1"
     run, rstate = parse_run_filter(request.args.get("run"), request.args.get("rstate"))
     pub_from, pub_to = selected_pub_range()
+    lang = selected_lang()
     # text=1: aj stav zmazania a extrahovaný text (napr. pre eval_ai_relevance.py), skrátený pre Excel
     with_text = request.args.get("text", "0") == "1"
     text_col = f"LEFT(a.content_text, {EXPORT_TEXT_MAX_CHARS})" if with_text else "NULL"
@@ -1177,7 +1259,8 @@ def export_csv():
         ai_filter = selected_ai_filter(ai_relevance_ready(conn))
     where_sql, params = build_filters(days, extraction, only_slovak, relevance, include_deleted, include_avoided, only_ai_sport,
                                       run=run, run_state=rstate, extract_state=selected_extract_state(),
-                                      ai_relevance=ai_filter, country=country, pub_from=pub_from, pub_to=pub_to)
+                                      ai_relevance=ai_filter, country=country, pub_from=pub_from, pub_to=pub_to,
+                                      lang=lang)
 
     errors_clause = " AND (a.fetch_error IS NOT NULL AND TRIM(a.fetch_error) <> '')" if errors_only else ""
 
@@ -1240,6 +1323,7 @@ def export_word():
     errors_only = request.args.get("errors_only", "0") == "1"
     run, rstate = parse_run_filter(request.args.get("run"), request.args.get("rstate"))
     pub_from, pub_to = selected_pub_range()
+    lang = selected_lang()
 
     with get_db_engine().begin() as conn:
         # zoznam z runu je naprieč krajinami, rovnako ako v browse()
@@ -1247,7 +1331,8 @@ def export_word():
         ai_filter = selected_ai_filter(ai_relevance_ready(conn))
     where_sql, params = build_filters(days, extraction, only_slovak, relevance, include_deleted, include_avoided, only_ai_sport,
                                       run=run, run_state=rstate, extract_state=selected_extract_state(),
-                                      ai_relevance=ai_filter, country=country, pub_from=pub_from, pub_to=pub_to)
+                                      ai_relevance=ai_filter, country=country, pub_from=pub_from, pub_to=pub_to,
+                                      lang=lang)
 
     errors_clause = " AND (a.fetch_error IS NOT NULL AND TRIM(a.fetch_error) <> '')" if errors_only else ""
 

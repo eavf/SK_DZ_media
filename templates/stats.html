@@ -46,6 +46,16 @@
   }
   .bar-label.hidden { visibility:hidden; }
   .chart-legend { display:flex; flex-wrap:wrap; gap:14px; margin-top:8px; }
+  .lang-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:12px; }
+  .lang-card { border:1px solid var(--line); border-radius:12px; padding:12px; background:rgba(255,255,255,.02); }
+  .lang-head { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:6px; }
+  .lang-row { display:grid; grid-template-columns:1fr 130px; gap:3px 10px; padding:6px; border-radius:8px; color:var(--text); font-size:13px; }
+  a.lang-row:hover, a.lang-row:focus-visible { background:rgba(255,255,255,.06); text-decoration:none; }
+  .lang-num { text-align:right; }
+  .lang-track { align-self:center; height:8px; border-radius:4px; background:rgba(255,255,255,.05); overflow:hidden; }
+  .lang-fill { display:block; height:100%; min-width:3px; border-radius:0 4px 4px 0; background:#3987e5; }
+  .lang-fill.err { background:rgba(255,107,107,.7); }
+  .lang-rel { text-align:right; }
   .legend-dot { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; }
 </style>
 {% endblock %}
@@ -157,25 +167,58 @@
 
   <div class="hr"></div>
 
-  <!-- Rozloženie chýb -->
+  <!-- Jazyky textov po krajinách -->
   <div class="box">
-    <h2>Rozloženie chýb</h2>
-    {% if error_dist %}
-      {% set max_err = error_dist[0].cnt %}
-      <div style="display:flex; flex-direction:column; gap:6px; margin-top:8px">
-        {% for e in error_dist %}
-          <div style="display:flex; align-items:center; gap:10px">
-            <div class="mono small" style="min-width:160px; color:var(--text)">{{ e.label }}</div>
-            <div style="flex:1; background:rgba(255,255,255,.04); border-radius:6px; overflow:hidden; height:16px">
-              <div style="width:{{ (e.cnt / max_err * 100)|round }}%; background:rgba(255,107,107,.45); height:100%; border-radius:6px; transition:width .3s"></div>
-            </div>
-            <div class="mono small" style="min-width:36px; text-align:right">{{ e.cnt }}</div>
-          </div>
+    <h2>Jazyky textov{% if language_stats | length == 1 %} – {{ language_stats[0].name }}{% else %} podľa krajín{% endif %}</h2>
+    <div class="small" style="margin-bottom:10px">
+      Nezmazané články so stiahnutým textom {% if days > 0 %}za posledných {{ days }} dní{% else %}v celej databáze{% endif %}.{% if language_stats | length == 1 %} Porovnanie krajín: prepínač <a href="/stats?days={{ days }}&c=all">Všetky</a>.{% endif %}
+      Jazyk sa určuje automaticky z textu; kliknutím sa zobrazia články.
+    </div>
+    <div class="lang-grid">
+      {% for c in language_stats if c.total %}
+      <div class="lang-card">
+        <div class="lang-head"><strong>{{ c.name }}</strong><span class="small">článkov: {{ c.total }}</span></div>
+        {% for l in c.langs %}
+        {% set tip = c.name ~ ", " ~ l.name ~ ": " ~ l.n ~ " článkov (" ~ l.pct ~ " %), z toho relevantné " ~ l.rel %}
+        <{% if l.code %}a href="/browse?days={{ days }}&extraction=ok&sk=0&rel=all&del=0&av=1&c={{ c.code }}&lang={{ l.code }}"{% else %}div{% endif %} class="lang-row" title="{{ tip }}">
+          <span class="lang-name">{{ l.name }}{% if l.rare %} <span class="pill ok">miestny jazyk</span>{% elif l.check %} <span class="small" title="Zriedkavý výsledok automatického určenia – býva to zoznam, tabuľka alebo ručne vložený text">over</span>{% endif %}</span>
+          <span class="lang-num mono">{{ l.n }} · {{ l.pct }} %</span>
+          <span class="lang-track"><span class="lang-fill" style="width:{{ l.pct }}%"></span></span>
+          <span class="lang-rel small">relevantné: {{ l.rel }}</span>
+        </{% if l.code %}a{% else %}div{% endif %}>
         {% endfor %}
       </div>
-    {% else %}
-      <div class="small">Žiadne chyby v zvolenom období.</div>
-    {% endif %}
+      {% endfor %}
+    </div>
+    {% set empty = language_stats | rejectattr("total") | map(attribute="name") | join(", ") %}
+    {% if empty %}<div class="small" style="margin-top:10px">Bez článkov s textom v zvolenom období: {{ empty }}.</div>{% endif %}
+  </div>
+
+  <div class="hr"></div>
+
+  <!-- Rozloženie chýb -->
+  <div class="box">
+    <h2>Rozloženie chýb{% if error_stats | length == 1 %} – {{ error_stats[0].name }}{% else %} podľa krajín{% endif %}</h2>
+    <div class="small" style="margin-bottom:10px">
+      Nezmazané články, ktorým sa nepodarilo stiahnuť text. Jazyk je odhad z titulku.
+    </div>
+    <div class="lang-grid">
+      {% for c in error_stats if c.total %}
+      <div class="lang-card">
+        <div class="lang-head"><strong>{{ c.name }}</strong><span class="small">chýb: {{ c.total }}</span></div>
+        {% for e in c.errors %}
+        <div class="lang-row">
+          <span class="mono">{{ e.label }}</span>
+          <span class="lang-num mono">{{ e.n }}</span>
+          <span class="lang-track" style="grid-column:1 / -1"><span class="lang-fill err" style="width:{{ e.pct }}%"></span></span>
+          <span class="small" style="grid-column:1 / -1">{% for name, n in e.langs %}{{ name }}: {{ n }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+    {% set ok = error_stats | rejectattr("total") | map(attribute="name") | join(", ") %}
+    {% if ok %}<div class="small" style="margin-top:10px">Bez chýb v zvolenom období: {{ ok }}.</div>{% endif %}
   </div>
 
   <div class="hr"></div>

@@ -94,6 +94,41 @@ def detect_language(text: str | None, sample_chars: int = 3000) -> str | None:
         return None
 
 
+MIN_LANG_LETTERS = 100
+_MOJIBAKE_RE = re.compile(r"[ØÙ]")
+
+
+def text_language(text: str | None, url: str | None = None) -> str | None:
+    """Jazyk stiahnutého textu; None = nedá sa určiť (platí potom jazyk odhadnutý z titulku).
+
+    Vynechané sú krátke texty (poznámky, popisy fotiek) a arabčina s rozbitým kódovaním (stránky ochrany
+    proti robotom), ktorú langdetect hlási ako vietnamčinu.
+    """
+    if is_tamazight(text, url):
+        return TAMAZIGHT
+    sample = (text or "")[:3000]
+    letters = _LETTER_RE.findall(sample)
+    if len(letters) < MIN_LANG_LETTERS or len(_MOJIBAKE_RE.findall(sample)) / len(letters) > 0.1:
+        return None
+    return detect_language(sample)
+
+
+# Slovenské názvy jazykov (štatistiky, filter v /browse). COMMON = bežné jazyky médií v sledovaných krajinách.
+LANGUAGE_NAMES = {
+    "ar": "arabčina", "fr": "francúzština", "en": "angličtina", TAMAZIGHT: "tamazight (berberčina)",
+    "sk": "slovenčina", "cs": "čeština", "es": "španielčina", "pt": "portugalčina", "it": "taliančina",
+    "de": "nemčina", "ca": "katalánčina", "tr": "turečtina", "ru": "ruština", "nl": "holandčina",
+    "sw": "svahilčina", "so": "somálčina", "ha": "hauština", "wo": "wolof", "ff": "fulbčina",
+}
+COMMON_LANGUAGES = ("ar", "fr", "en")
+FILTER_LANGUAGES = (*COMMON_LANGUAGES, TAMAZIGHT)
+RARE_LANGUAGES = (TAMAZIGHT, "ha", "wo", "ff")      # miestne jazyky — v štatistikách zvýraznené
+
+
+def language_name(code: str | None) -> str:
+    return LANGUAGE_NAMES.get(code or "", code or "neurčený")
+
+
 def is_garbled_title(title: str | None, min_repeat: int = 15) -> bool:
     """Titulok rozsypaný pri čítaní PDF so stĺpcami (Google News): rovnaký úsek textu sa opakuje.
 

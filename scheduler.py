@@ -556,33 +556,32 @@ def backfill_missing_language(limit: int = 500) -> int:
         return 0
 
 
-def backfill_pdf_language(limit: int = 200) -> int:
-    """Doplní lang_detected pre PDF s textom — PDF nemá metadáta jazyka, staršie články mali jazyk
-    len odhadnutý z titulku (VEĽKÉ PÍSMENÁ → 'de'). Vracia počet aktualizovaných."""
+def backfill_text_language(limit: int = 1000) -> int:
+    """Doplní lang_detected z textu článkov, ktoré ho nemajú — jazyk z vyhľadávania je len odhad z titulku
+    (VEĽKÉ PÍSMENÁ → 'de'). Vracia počet aktualizovaných."""
     try:
         from config.config import get_db_engine
         from sqlalchemy import text
-        from text_filters import detect_language
+        from text_filters import text_language
         engine = get_db_engine()
         with engine.begin() as conn:
             rows = conn.execute(text("""
-                SELECT id, LEFT(content_text, 3000) FROM articles
+                SELECT id, LEFT(content_text, 3000), COALESCE(final_url, url) FROM articles
                 WHERE lang_detected IS NULL AND content_text IS NOT NULL AND deleted_at IS NULL
-                  AND (url LIKE '%.pdf' OR final_url LIKE '%.pdf')
                 ORDER BY id DESC LIMIT :limit
             """), {"limit": limit}).fetchall()
             updated = 0
-            for article_id, body in rows:
-                lang = detect_language(body)
+            for article_id, body, url in rows:
+                lang = text_language(body, url)
                 if lang:
                     conn.execute(text("UPDATE articles SET lang_detected = :lang WHERE id = :id"),
                                  {"lang": lang, "id": article_id})
                     updated += 1
         if rows:
-            logger.info("backfill_pdf_language: aktualizovaných %s/%s PDF", updated, len(rows))
+            logger.info("backfill_text_language: aktualizovaných %s/%s článkov", updated, len(rows))
         return updated
     except Exception as e:
-        logger.warning("backfill_pdf_language zlyhal: %s", e)
+        logger.warning("backfill_text_language zlyhal: %s", e)
         return 0
 
 
@@ -610,7 +609,7 @@ def run_pipeline() -> None:
 
     if not failed_step:
         backfill_missing_language()
-        backfill_pdf_language()
+        backfill_text_language()
         inserted, updated, run_ids = _parse_ingest_output(ingest_output)
         articles, unverified = fetch_todays_articles(run_ids, run_start) if (run_ids and inserted > 0) else ([], [])
         reseen = fetch_reseen_articles(run_ids, run_start) if run_ids else []

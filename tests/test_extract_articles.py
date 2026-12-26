@@ -534,6 +534,19 @@ class TestRelay:
         assert ear.resolve_and_fetch("https://www.aps.dz/fr/a")[1] == 200
         assert [c[0] for c in calls] == [self.PROXY, None]
 
+    def test_relay_domain_proxy_down_and_blocked_directly_is_network_error(self, monkeypatch):
+        """Relé nejde a web priamo vráti 403 → chyba siete (zopakuje sa), nie trvalá 403; 404 ostáva 404."""
+        import pytest, requests, extract_articles_reworked as ear
+        down = requests.exceptions.ProxyError("vpn dole")
+        self._setup(monkeypatch, direct=403, relay=down, domains="elmoudjahid.dz")
+        url = "https://www.elmoudjahid.dz/fr/a"
+        with pytest.raises(requests.ConnectionError):
+            ear.resolve_and_fetch(url)
+        assert ear.extract_candidate(ear.CandidateArticle(url=url, title="t")).fetch_error == "NETWORK_UNREACHABLE"
+        self._setup(monkeypatch, direct=404, relay=down, domains="elmoudjahid.dz")
+        with pytest.raises(requests.HTTPError):
+            ear.resolve_and_fetch(url)
+
     def test_relay_domain_read_timeout_not_retried_direct(self, monkeypatch):
         import pytest, requests, extract_articles_reworked as ear
         calls = self._setup(monkeypatch, direct=200, relay=requests.ReadTimeout("pomalý web"), domains="aps.dz")

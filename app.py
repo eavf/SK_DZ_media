@@ -962,6 +962,27 @@ def error_label(fetch_error: str | None) -> str:
     return fe.split(":")[0].strip() or fe[:40]
 
 
+_ERROR_HINTS = {
+    "HTTP 401": "web vyžaduje prihlásenie",
+    "HTTP 403": "web odmieta automatické stiahnutie",
+    "HTTP 404": "stránka neexistuje",
+    "HTTP 410": "stránka bola zrušená",
+    "HTTP 429": "web odmieta automatické stiahnutie (limit alebo overenie, že nie si robot)",
+    "TIMEOUT": "web neodpovedal včas",
+    "NETWORK_UNREACHABLE": "web alebo relé nedostupné",
+    "ROBOT_CHECK": "web pýta overenie, že nie si robot",
+    "EXTRACTION_EMPTY": "na stránke sa nenašiel text článku",
+    "PDF_EXTRACTION_EMPTY": "PDF bez textu (sken)",
+    "PDF_LEGACY_ENCODING": "PDF v starom kódovaní",
+}
+
+
+def error_hint(fetch_error: str | None) -> str:
+    """Slovné vysvetlenie chyby pre stránku Errors; neznáma chyba → ''."""
+    label = error_label(fetch_error)
+    return _ERROR_HINTS.get(label) or ("chyba na strane webu" if label.startswith("HTTP 5") else "")
+
+
 def build_error_stats(rows, country: str = "all") -> list[dict]:
     """Chyby sťahovania po krajinách, pri každej chybe počty podľa jazyka. rows: country, lang, fetch_error, n."""
     out = []
@@ -1240,7 +1261,7 @@ def stats():
                 SELECT
                     a.id,
                     a.title,
-                    COALESCE(DATE_FORMAT(a.published_at_real, '%%Y-%%m-%%d %%H:%%i'), a.published_at_text) AS published,
+                    COALESCE(DATE_FORMAT(a.published_at_real, '%Y-%m-%d %H:%i'), a.published_at_text) AS published,
                     COALESCE(a.final_url, a.url) AS url,
                     a.extraction_ok,
                     a.fetch_error,
@@ -2160,6 +2181,9 @@ def job_status(job_id: str):
     return jsonify(job)
 
 
+ERRORS_LIMIT = 300
+
+
 @app.get("/errors")
 @power_required
 def errors_page():
@@ -2167,13 +2191,12 @@ def errors_page():
     engine = get_db_engine()
 
     date_filter = "AND a.last_seen_at >= (NOW() - INTERVAL :days DAY)" if days > 0 else ""
-    limit = 15 if days == 0 else 300
     params = {"days": days} if days > 0 else {}
 
     with engine.begin() as conn:
         rows = conn.execute(text(f"""
             SELECT a.id, a.title, s.domain,
-                   COALESCE(DATE_FORMAT(a.published_at_real, '%%Y-%%m-%%d %%H:%%i'), a.published_at_text) AS published,
+                   COALESCE(DATE_FORMAT(a.published_at_real, '%Y-%m-%d %H:%i'), a.published_at_text) AS published,
                    a.fetch_error, a.http_status, a.last_seen_at
             FROM articles a
             JOIN sources s ON s.id = a.source_id
@@ -2181,10 +2204,11 @@ def errors_page():
               {date_filter}
               AND (a.fetch_error IS NOT NULL AND TRIM(a.fetch_error) <> '')
             ORDER BY a.last_seen_at DESC
-            LIMIT {limit}
+            LIMIT {ERRORS_LIMIT}
         """), params).mappings().all()
 
-    return render_template("errors.html", rows=rows, days=days)
+    return render_template("errors.html", rows=rows, days=days, limit=ERRORS_LIMIT,
+                           error_label=error_label, error_hint=error_hint)
 
 
 

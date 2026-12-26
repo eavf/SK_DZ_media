@@ -15,7 +15,11 @@
 {% block content %}
 <div class="card">
   <h1>Chyby</h1>
-  <div class="sub">Posledných {{ days }} dní, max 300.</div>
+  <div class="sub">
+    {% if days > 0 %}Články videné za posledných {{ days }} dní{% else %}Celá databáza{% endif %}, najnovšie prvé:
+    <strong>{{ rows|length }}</strong>{% if rows|length == limit %} (zobrazuje sa najviac {{ limit }}){% endif %}.
+    Text článku sa dá vložiť ručne v jeho detaile.
+  </div>
 
   <div class="actions" style="margin-top:10px">
     <a class="pill pill-btn" href="/export/csv?c=all&errors_only=1&days={{ days }}&extraction=all&av=1">Export CSV</a>
@@ -39,9 +43,9 @@
         <td><a href="/article/{{ r.id }}">{{ r.title or "(bez názvu)" }}</a></td>
         <td><span class="pill">{{ r.domain }}</span></td>
         <td class="small">{{ r.published or "-" }}</td>
-        <td class="small">
-          {{ r.fetch_error }}
-          {% if r.http_status %}<span class="mono"> • http={{ r.http_status }}</span>{% endif %}
+        <td class="small" title="{{ r.fetch_error }}">
+          <span class="mono">{{ error_label(r.fetch_error) }}</span>
+          {% set hint = error_hint(r.fetch_error) %}{% if hint %}– {{ hint }}{% endif %}
         </td>
       </tr>
     {% endfor %}

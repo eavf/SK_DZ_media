@@ -304,7 +304,13 @@ def resolve_and_fetch(url: str, timeout: tuple[int, int] | None = None, *,
         except requests.ConnectionError as e:
             # relé nedostupné (VPN dole, zariadenie vypnuté) — web niekedy ide aj priamo zo SK
             log.warning("relé nedostupné (%s: %s) → skúšam priamo: %s", type(e).__name__, e, url)
-            return _fetch(url, timeout)
+            try:
+                return _fetch(url, timeout)
+            except requests.HTTPError as direct:
+                if direct.response is None or direct.response.status_code not in RELAY_STATUSES:
+                    raise
+                # web blokuje len adresy mimo Alžírska: príčinou je relé, nie článok → prechodná chyba, zopakuje sa
+                raise e from direct
     try:
         return _fetch(url, timeout)
     except requests.RequestException as e:

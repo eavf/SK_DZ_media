@@ -41,7 +41,7 @@ from sqlalchemy import text
 
 from extract_articles_reworked import CandidateArticle, choose_published, extract_candidate, find_bad_path_marker
 from config.config import get_db_engine, init_cli, init_context
-from text_filters import TAMAZIGHT, translation_source
+from text_filters import TAMAZIGHT, needs_translation, translation_source
 from translate import translate_ar_fr, translate_fields
 from classify_ai import ClassificationStopped, classify_and_mark, classify_pending
 from ai_relevance import ai_relevance_batch, assess_and_save, assess_pending
@@ -145,9 +145,9 @@ def translate_after_extraction(article_id: int, result, row: dict) -> bool:
     texts, keys = [], []
     if result.content_text:
         texts.append(result.content_text); keys.append("content_text_fr")
-    if not row.get("title_fr") and row.get("title"):
+    if not row.get("title_fr") and needs_translation(row.get("title"), source):
         texts.append(row["title"]); keys.append("title_fr")
-    if not row.get("snippet_fr") and row.get("snippet"):
+    if not row.get("snippet_fr") and needs_translation(row.get("snippet"), source):
         texts.append(row["snippet"]); keys.append("snippet_fr")
 
     if not texts:
@@ -339,6 +339,7 @@ def translate_missing_titles(limit: int, dry_run: bool) -> int:
             WHERE (lang_detected = 'ar' OR language = 'ar')
               AND 'ber' NOT IN (COALESCE(lang_detected, ''), COALESCE(language, ''))
               AND title_fr IS NULL
+              AND title REGEXP '[ء-ي]'      -- MZV Alžírska: francúzsky titulok, arabský text
               AND deleted_at IS NULL
             ORDER BY id
             LIMIT :limit

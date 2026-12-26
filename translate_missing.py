@@ -18,6 +18,7 @@ import sys
 from sqlalchemy import text
 
 from config.config import get_db_engine, init_cli
+from text_filters import needs_translation
 
 MAX_CONSECUTIVE_FAILURES = 3
 # HTTP stavy, pri ktorých nemá zmysel pokračovať: DeepL 456 (kredit), Azure 403 (kvóta/kľúč)
@@ -31,8 +32,8 @@ def fetch_missing(conn, limit: int) -> list[dict]:
         WHERE deleted_at IS NULL
           AND content_text IS NOT NULL
           AND content_text_fr IS NULL
-          AND COALESCE(language, lang_detected) = 'ar'
-          AND COALESCE(lang_detected, '') <> 'ber'
+          AND 'ar' IN (COALESCE(language, ''), COALESCE(lang_detected, ''))
+          AND 'ber' NOT IN (COALESCE(language, ''), COALESCE(lang_detected, ''))
           AND COALESCE(relevance, 1) <> 0
         ORDER BY id DESC
         LIMIT :limit
@@ -67,9 +68,9 @@ def main() -> int:
     consecutive_failures = 0
     for r in rows:
         texts, keys = [r["content_text"]], ["content_text_fr"]
-        if not r["title_fr"] and r["title"]:
+        if not r["title_fr"] and needs_translation(r["title"], "ar"):
             texts.append(r["title"]); keys.append("title_fr")
-        if not r["snippet_fr"] and r["snippet"]:
+        if not r["snippet_fr"] and needs_translation(r["snippet"], "ar"):
             texts.append(r["snippet"]); keys.append("snippet_fr")
 
         try:

@@ -2,6 +2,9 @@
 search_mfa_gov.py — Scrape MFA Algeria press releases for Slovakia mentions.
 
 Uses the Next.js JSON data endpoint — no SerpAPI required.
+Ministerstvo dáva celý text len do arabskej verzie, francúzska a anglická majú takmer vždy iba titulok (12/2026:
+119 zo 120 správ). Preto sa Slovensko hľadá vo francúzskom titulku aj v arabskom titulku a texte (sú priamo v zozname).
+Do bundla ide francúzska adresa a titulok; text správy pri extrakcii poskytne article_data().
 Output bundle is compatible with extract_articles_reworked.py.
 
 Usage:
@@ -10,6 +13,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import logging
 import re
@@ -23,9 +27,12 @@ import requests
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 from config.config import init_cli
+from text_filters import slovak_context_terms
 
 MFA_BASE = "https://www.mfa.gov.dz"
-MFA_FR_PATH = "/fr/press-and-information/news-and-press-releases"
+MFA_NEWS_PATH = "/press-and-information/news-and-press-releases"
+MFA_FR_PATH = f"/fr{MFA_NEWS_PATH}"
+SNIPPET_CHARS = 300
 REQUEST_HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -44,8 +51,8 @@ def fetch_build_id(session: requests.Session) -> str:
     return m.group(1)
 
 
-def fetch_page(session: requests.Session, build_id: str, page: int) -> dict:
-    url = f"{MFA_BASE}/_next/data/{build_id}{MFA_FR_PATH}.json?page={page}"
+def fetch_page(session: requests.Session, build_id: str, page: int, lang: str = "fr") -> dict:
+    url = f"{MFA_BASE}/_next/data/{build_id}/{lang}{MFA_NEWS_PATH}.json?page={page}"
     resp = session.get(url, timeout=(10, 20))
     resp.raise_for_status()
     return resp.json()["pageProps"]["data"]
@@ -69,6 +76,60 @@ def parse_creation_date(date_str: str) -> datetime | None:
         return None
 
 
+def plain_text(html_text: str | None) -> str:
+    return " ".join(html.unescape(re.sub(r"<[^>]*>", " ", html_text or "")).split())
+
+
+# správy ministerstva (www.mfa.gov.dz) aj veľvyslanectiev (emb*.mfa.gov.dz, rovnaký systém, jazyk v adrese nemusí byť)
+_ARTICLE_URL_RE = re.compile(
+    r"^https?://([a-z0-9-]+\.)?mfa\.gov\.dz/(?:([a-z]{2})/)?"
+    r"((?:press-and-information/)?(?:news-and-press-releases|announcements|embassys-activities)/[^/?#]+)/?(?:[?#].*)?$", re.I)
+_NEXT_DATA_RE = re.compile(r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
+_MENU_RE = re.compile(r"\W*(République Algérienne Démocratique et Populaire|People.s Democratic Republic of Algeria"
+                      r"|الجمهورية الجزائرية الديمقراطية الشعبية)\s*\n")
+
+
+def has_menu_instead_of_text(url: str | None, content: str | None) -> bool:
+    """Správa stiahnutá pred 26. 12. 2026, kde sa ako text uložilo menu webu (opraví ju nové stiahnutie)."""
+    return bool(_ARTICLE_URL_RE.match(url or "") and _MENU_RE.match(content or ""))
+
+
+def _embedded_article(page_html: str) -> dict:
+    m = _NEXT_DATA_RE.search(page_html or "")
+    try:
+        return ((json.loads(m[1])["props"]["pageProps"].get("data") or {}).get("article") or {}) if m else {}
+    except (ValueError, KeyError, AttributeError, TypeError):
+        return {}
+
+
+def _article_html(article: dict) -> str:
+    """HTML textu správy; niektoré ho majú v `blocks` namiesto `description`. Bez textu (len titulok, foto) ''."""
+    blocks = article.get("blocks")
+    parts = [article.get("description")]
+    parts += [b.get("description") for b in blocks if isinstance(b, dict)] if isinstance(blocks, list) else []
+    return "\n".join(p for p in parts if isinstance(p, str) and plain_text(p))
+
+
+def article_data(url: str, get) -> dict | None:
+    """{title, html, day, lang} správy ministerstva alebo veľvyslanectva Alžírska; get(url) → HTML stránky.
+    None = nie je to správa alebo sa zmenil web.
+
+    Text v jazyku adresy, a keď tam nie je (fr, en), arabský. Bežná extrakcia z týchto stránok brala len menu webu.
+    """
+    m = _ARTICLE_URL_RE.match(url)
+    if not m:
+        return None
+    base, lang, path = f"https://{(m[1] or 'www.').lower()}mfa.gov.dz", (m[2] or "").lower(), m[3]
+    article = _embedded_article(get(f"{base}/{lang}/{path}" if lang else f"{base}/{path}"))
+    if not article.get("title"):
+        return None
+    body = _article_html(article)
+    if not body and lang != "ar":
+        body = _article_html(_embedded_article(get(f"{base}/ar/{path}")))
+        lang = "ar" if body else lang
+    return {"title": article["title"], "html": body, "day": (article.get("creation_date") or "")[:10], "lang": lang or "en"}
+
+
 def item_to_news_result(item: dict) -> dict:
     link = item.get("link", "")
     if link and not link.startswith("http"):
@@ -77,7 +138,7 @@ def item_to_news_result(item: dict) -> dict:
     return {
         "link": link,
         "title": item.get("title") or item.get("meta") or "",
-        "snippet": item.get("description") or "",
+        "snippet": plain_text(item.get("description"))[:SNIPPET_CHARS],
         "source": "mfa.gov.dz",
         "date": date_str,
         "published_at": date_str,
@@ -94,7 +155,9 @@ def scrape_mfa(when: str, sk_terms: list[str], log: logging.Logger) -> list[dict
     build_id = fetch_build_id(session)
     log.info("buildId: %s", build_id)
 
+    terms = [t.lower() for t in slovak_context_terms(sk_terms)]
     results: list[dict] = []
+    checked = without_text = 0
     page = 1
 
     while True:
@@ -110,6 +173,12 @@ def scrape_mfa(when: str, sk_terms: list[str], log: logging.Logger) -> list[dict
         if not items:
             break
 
+        try:
+            arabic = {i.get("link"): i for i in fetch_page(session, build_id, page, "ar").get("result", [])}
+        except Exception as e:
+            log.warning("Arabský zoznam (strana %s) sa nestiahol: %s — kontrolujem len titulky", page, e)
+            arabic = {}
+
         stop = False
         for item in items:
             dt = parse_creation_date(item.get("creation_date", ""))
@@ -117,12 +186,11 @@ def scrape_mfa(when: str, sk_terms: list[str], log: logging.Logger) -> list[dict
                 stop = True
                 break
 
-            text = " ".join(filter(None, [
-                item.get("title", ""),
-                item.get("description", ""),
-                item.get("meta", ""),
-            ])).lower()
-            if any(t.lower() in text for t in sk_terms):
+            versions = [item, arabic.get(item.get("link")) or {}]
+            checked += 1
+            without_text += not any(plain_text(v.get("description")) for v in versions)
+            text = " ".join(plain_text(v.get(k)) for v in versions for k in ("title", "description", "meta")).lower()
+            if any(t in text for t in terms):
                 results.append(item_to_news_result(item))
                 log.info("  ✓ [%s] %s", (item.get("creation_date") or "")[:10],
                          (item.get("title") or "")[:80])
@@ -133,6 +201,8 @@ def scrape_mfa(when: str, sk_terms: list[str], log: logging.Logger) -> list[dict
         page += 1
         time.sleep(0.5)
 
+    log.info("Skontrolované správy: %s (z toho bez textu, len titulok: %s), o Slovensku: %s",
+             checked, without_text, len(results))
     return results
 
 

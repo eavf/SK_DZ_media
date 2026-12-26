@@ -288,10 +288,12 @@ def _fetch(url: str, timeout: tuple[int, int], proxy: str | None = None) -> tupl
     return resp.url, resp.status_code, resp.text, content_type, resp.content
 
 
-def resolve_and_fetch(url: str, timeout: tuple[int, int] | None = None) -> tuple[str, int, str, str, bytes]:
+def resolve_and_fetch(url: str, timeout: tuple[int, int] | None = None, *,
+                      virtual: bool = True) -> tuple[str, int, str, str, bytes]:
     timeout = timeout or FETCH_TIMEOUT
-    # MZV Tuniska (React, dáta v API) a weby veľvyslanectiev, kde sú všetky správy na jednej stránke
-    page = virtual_page(url)
+    # MZV Tuniska (React, dáta v API), MZV a veľvyslanectvá Alžírska (text len v arabskej verzii) a weby
+    # veľvyslanectiev ostatných krajín, kde sú všetky správy na jednej stránke; virtual=False = skutočná stránka webu
+    page = virtual_page(url) if virtual else None
     if page is not None:
         return url, 200, page, "text/html; charset=utf-8", page.encode("utf-8")
     proxy = _relay_proxy()

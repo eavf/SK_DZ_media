@@ -10,15 +10,15 @@ Po extrakcii (extract_bulk.py, refetch_article.py) pošle titulok, snippet a vý
 
 Návrh NIKDY nemení `relevance` ani `deleted_at` — rozhoduje človek (zobrazí sa v zozname a v detaile).
 Posudzujú sa len aktívne, ručne neoznačené články s textom; domény z AI_RELEVANCE_SKIP_DOMAINS
-(default mfa.gov.dz vrátane emb*.mfa.gov.dz — extrahovaný text je tam menu webu, meranie 11/2026:
-zhoda 38 %) sa preskakujú. Mimo nich mal model Nemotron 3 Ultra zhodu 95 % s ručným označením
+(default žiadne) sa preskakujú. Do 26. 12. 2026 to boli mfa.gov.dz a emb*.mfa.gov.dz, lebo sa z nich ukladalo menu
+webu (zhoda 38 %); staré správy s menu namiesto textu sa preskočia, kým sa znova nestiahnu. Mimo nich mal model Nemotron 3 Ultra zhodu 95 % s ručným označením
 (eval_ai_relevance.py, 232 článkov); súčasný Nemotron 3.5 Super VL 88 % (12/2026, 120 článkov; 94 % bez
 8 starších označení, ktoré odporujú pravidlám zadania).
 
 Premenné (.env):
   AI_RELEVANCE_ENABLED       1 (default) / 0
   AI_RELEVANCE_MODEL         default nvidia/nemotron-3.5-super-vl-120b-a12b
-  AI_RELEVANCE_SKIP_DOMAINS  čiarkou oddelené domény (aj subdomény), default mfa.gov.dz
+  AI_RELEVANCE_SKIP_DOMAINS  čiarkou oddelené domény (aj subdomény), default žiadne
   AI_RELEVANCE_BATCH         koľko starších článkov dobehne extract_bulk za beh (default 20; ~10–25 s/článok)
   NVIDIA_API_KEY, NVIDIA_BASE_URL, AI_CLASSIFY_DELAY — spoločné s classify_ai.py
 
@@ -43,11 +43,12 @@ from sqlalchemy import text
 from ai_fallback import with_fallback
 from classify_ai import ApiUnavailable, ClassificationStopped, RateLimited, _api_key, _base_url, _delay
 from config.config import get_db_engine
+from search_mfa_gov import has_menu_instead_of_text
 
 logger = logging.getLogger("ai_relevance")
 
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b"
-DEFAULT_SKIP_DOMAINS = "mfa.gov.dz"
+DEFAULT_SKIP_DOMAINS = ""
 REQUEST_TIMEOUT = 120          # veľký model odpovedá ~5–15 s, občas dlhšie
 MAX_TOKENS = 1500              # niektoré modely premýšľajú aj s vypnutým premýšľaním
 MAX_SNIPPET_CHARS = 1500
@@ -228,7 +229,7 @@ def _assess_counted(row: dict) -> tuple[bool, int | None, str]:
 
 # Tamazight sa posudzuje podľa prekladu (originálu model nerozumie); bez neho je text NULL a článok počká
 _ARTICLE_SQL = """
-    SELECT a.id, a.snippet, a.relevance,
+    SELECT a.id, a.snippet, a.relevance, COALESCE(a.final_url, a.url) AS url,
            IF('ber' IN (COALESCE(a.lang_detected, ''), COALESCE(a.language, '')), a.content_text_fr, a.content_text) AS text,
            IF('ber' IN (COALESCE(a.lang_detected, ''), COALESCE(a.language, '')), COALESCE(a.title_fr, a.title), a.title) AS title,
            a.deleted_at,
@@ -248,7 +249,8 @@ def save_assessment(conn, article_id: int, relevant: bool, conf: int | None, rea
 def _eligible(row) -> bool:
     return (row is not None and row["ai_relevance_at"] is None and row["relevance"] is None
             and row["deleted_at"] is None and bool((row["text"] or "").strip())
-            and not is_skipped_domain(row["domain"]))
+            and not is_skipped_domain(row["domain"])
+            and not has_menu_instead_of_text(row["url"], row["text"]))
 
 
 def assess_and_save(article_id: int) -> int | None:
@@ -298,7 +300,7 @@ def assess_pending(limit: int = 50, apply: bool = True) -> dict:
               AND s.is_avoided = 0 AND a.content_text IS NOT NULL AND a.content_text <> ''
             ORDER BY a.id DESC
         """)).mappings().fetchall()
-    rows = [r for r in rows if r["text"] and not is_skipped_domain(r["domain"])][:limit]
+    rows = [r for r in rows if _eligible(r)][:limit]
     if not rows:
         return counts
 

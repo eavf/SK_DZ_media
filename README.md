@@ -109,7 +109,7 @@ Key `.env` variables:
 | `NVIDIA_TRANSLATE_MODEL` | LLM model for `TRANSLATOR_BACKEND=nvidia` (default: `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
 | `AI_CLASSIFY_ENABLED / AI_CLASSIFY_DELAY` | Turn the AI filter off (`0`) / min. seconds between API calls (default `1.5`) |
 | `AI_RELEVANCE_ENABLED / AI_RELEVANCE_MODEL` | Turn the relevance suggestion off (`0`) / LLM model (default `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
-| `AI_RELEVANCE_SKIP_DOMAINS / AI_RELEVANCE_BATCH` | Domains that are not assessed (default `mfa.gov.dz`) / older articles assessed per run (default `20`) |
+| `AI_RELEVANCE_SKIP_DOMAINS / AI_RELEVANCE_BATCH` | Domains that are not assessed (default none) / older articles assessed per run (default `20`) |
 | `AI_FALLBACK_API_KEY / AI_FALLBACK2_API_KEY` | 1st / 2nd free backup when the NVIDIA model fails: [Groq](https://console.groq.com/keys) or [OpenRouter](https://openrouter.ai/keys) key (empty = off); other providers also need `…_BASE_URL` and `…_MODELS`. `AI_FALLBACK_DAILY_LIMIT`: max. requests per 24 h (Groq default `75`) |
 | `SCHEDULE_TIME` | Time of the daily run, `HH:MM` in the `TZ` time zone (default `04:30`) |
 | `API_KEYS` | Comma-separated keys for the read-only API (empty = API disabled) |
@@ -293,7 +293,7 @@ When a search result links directly to a PDF (detected by `Content-Type: applica
 
 `search_mfa_gov.py` scrapes press releases directly from the Algerian Ministry of Foreign Affairs website (`mfa.gov.dz`) without using SerpAPI.
 
-**How it works:** The MFA site is built with Next.js. The scraper fetches the `buildId` from the page source and then paginates through the `/_next/data/{buildId}/...` JSON endpoint, filtering results by the configured Slovakia search terms.
+**How it works:** The MFA site is built with Next.js. The scraper fetches the `buildId` from the page source and then paginates through the `/_next/data/{buildId}/...` JSON endpoint, filtering results by the configured Slovakia search terms. The ministry publishes the full text only in Arabic (the French and English versions usually have just a title), so Slovakia is searched in the French title and in the Arabic title and full text. The article keeps the French title and URL; the stored text is the Arabic one, translated into French like any other Arabic article.
 
 **Integration:** `search_flow_news.py` calls the scraper automatically and merges its results into the standard bundle alongside SerpAPI results. The domain `mfa.gov.dz` is excluded from SerpAPI queries to avoid duplicates.
 
@@ -495,7 +495,7 @@ Kľúčové premenné v `.env`:
 | `NVIDIA_TRANSLATE_MODEL` | LLM model pre `TRANSLATOR_BACKEND=nvidia` (default: `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
 | `AI_CLASSIFY_ENABLED / AI_CLASSIFY_DELAY` | Vypnutie AI filtra (`0`) / min. sekúnd medzi volaniami API (default `1.5`) |
 | `AI_RELEVANCE_ENABLED / AI_RELEVANCE_MODEL` | Vypnutie návrhu relevancie (`0`) / LLM model (default `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
-| `AI_RELEVANCE_SKIP_DOMAINS / AI_RELEVANCE_BATCH` | Domény bez posudzovania (default `mfa.gov.dz`) / počet starších článkov posúdených za beh (default `20`) |
+| `AI_RELEVANCE_SKIP_DOMAINS / AI_RELEVANCE_BATCH` | Domény bez posudzovania (default žiadne) / počet starších článkov posúdených za beh (default `20`) |
 | `AI_FALLBACK_API_KEY / AI_FALLBACK2_API_KEY` | 1. / 2. bezplatná záloha pri výpadku modelu NVIDIA: kľúč [Groq](https://console.groq.com/keys) alebo [OpenRouter](https://openrouter.ai/keys) (prázdne = vypnuté); iný poskytovateľ potrebuje aj `…_BASE_URL` a `…_MODELS`. `AI_FALLBACK_DAILY_LIMIT`: najviac dotazov za 24 h (Groq default `75`) |
 | `SCHEDULE_TIME` | Čas denného behu, `HH:MM` v časovom pásme `TZ` (default `04:30`) |
 | `API_KEYS` | Kľúče pre API len na čítanie, oddelené čiarkou (prázdne = API vypnuté) |
@@ -679,7 +679,7 @@ Ak výsledok vyhľadávania odkazuje priamo na PDF (detekcia podľa `Content-Typ
 
 `search_mfa_gov.py` prehľadáva press releases priamo z webu Ministerstva zahraničných vecí Alžírska (`mfa.gov.dz`) bez SerpAPI.
 
-**Ako to funguje:** Web MFA je postavený na Next.js. Skript načíta `buildId` zo zdrojového kódu stránky a potom stránkuje cez endpoint `/_next/data/{buildId}/...`, pričom filtruje výsledky podľa nakonfigurovaných slovenských termínov.
+**Ako to funguje:** Web MFA je postavený na Next.js. Skript načíta `buildId` zo zdrojového kódu stránky a potom stránkuje cez endpoint `/_next/data/{buildId}/...`, pričom filtruje výsledky podľa nakonfigurovaných slovenských termínov. Ministerstvo zverejňuje celý text len po arabsky (francúzska a anglická verzia majú zvyčajne iba titulok), preto sa Slovensko hľadá vo francúzskom titulku aj v arabskom titulku a celom texte. Článok má francúzsky titulok a adresu, uloží sa arabský text a preloží sa do francúzštiny ako ostatné arabské články.
 
 **Integrácia:** `search_flow_news.py` volá scraper automaticky a zlúči jeho výsledky do štandardného bundle spolu s výsledkami SerpAPI. Doména `mfa.gov.dz` je vylúčená z SerpAPI dopytov, aby nedochádzalo k duplikátom.
 
@@ -883,7 +883,7 @@ Variables clés dans `.env` :
 | `NVIDIA_TRANSLATE_MODEL` | Modèle LLM pour `TRANSLATOR_BACKEND=nvidia` (par défaut : `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
 | `AI_CLASSIFY_ENABLED / AI_CLASSIFY_DELAY` | Désactiver le filtre IA (`0`) / secondes min. entre appels API (par défaut `1.5`) |
 | `AI_RELEVANCE_ENABLED / AI_RELEVANCE_MODEL` | Désactiver la suggestion de pertinence (`0`) / modèle LLM (par défaut `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
-| `AI_RELEVANCE_SKIP_DOMAINS / AI_RELEVANCE_BATCH` | Domaines non évalués (par défaut `mfa.gov.dz`) / anciens articles évalués par exécution (par défaut `20`) |
+| `AI_RELEVANCE_SKIP_DOMAINS / AI_RELEVANCE_BATCH` | Domaines non évalués (par défaut aucun) / anciens articles évalués par exécution (par défaut `20`) |
 | `AI_FALLBACK_API_KEY / AI_FALLBACK2_API_KEY` | 1er / 2e secours gratuit si le modèle NVIDIA échoue : clé [Groq](https://console.groq.com/keys) ou [OpenRouter](https://openrouter.ai/keys) (vide = désactivé) ; un autre fournisseur nécessite aussi `…_BASE_URL` et `…_MODELS`. `AI_FALLBACK_DAILY_LIMIT` : max. de requêtes par 24 h (Groq par défaut `75`) |
 | `SCHEDULE_TIME` | Heure de l'exécution quotidienne, `HH:MM` dans le fuseau `TZ` (par défaut `04:30`) |
 | `API_KEYS` | Clés de l'API en lecture seule, séparées par des virgules (vide = API désactivée) |
@@ -1067,7 +1067,7 @@ Lorsqu'un résultat de recherche pointe directement vers un PDF (détecté par `
 
 `search_mfa_gov.py` collecte les communiqués de presse directement depuis le site du Ministère algérien des Affaires étrangères (`mfa.gov.dz`), sans SerpAPI.
 
-**Fonctionnement :** Le site MAE est développé avec Next.js. Le script récupère le `buildId` depuis le code source de la page, puis pagine à travers l'endpoint `/_next/data/{buildId}/...`, en filtrant les résultats selon les termes de recherche Slovaquie configurés.
+**Fonctionnement :** Le site MAE est développé avec Next.js. Le script récupère le `buildId` depuis le code source de la page, puis pagine à travers l'endpoint `/_next/data/{buildId}/...`, en filtrant les résultats selon les termes de recherche Slovaquie configurés. Le ministère ne publie le texte intégral qu'en arabe (les versions française et anglaise n'ont en général qu'un titre) ; la Slovaquie est donc recherchée dans le titre français ainsi que dans le titre et le texte intégral arabes. L'article garde le titre et l'URL français ; le texte enregistré est le texte arabe, traduit en français comme les autres articles arabes.
 
 **Intégration :** `search_flow_news.py` appelle le collecteur automatiquement et fusionne ses résultats dans le bundle standard avec ceux de SerpAPI. Le domaine `mfa.gov.dz` est exclu des requêtes SerpAPI pour éviter les doublons.
 

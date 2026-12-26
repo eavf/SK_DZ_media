@@ -18,13 +18,18 @@ def _env(monkeypatch):
 
 def _row(**kw):
     base = {"id": 1, "title": "t", "snippet": "s", "text": "La Slovaquie et l'Algérie…", "relevance": None,
-            "deleted_at": None, "ai_relevance_at": None, "domain": "aps.dz"}
+            "url": "https://www.aps.dz/fr/a", "deleted_at": None, "ai_relevance_at": None, "domain": "aps.dz"}
     base.update(kw)
     return base
 
 
 class TestSettings:
-    def test_skip_domains_default_and_subdomains(self):
+    def test_ministries_and_embassies_are_assessed_by_default(self):
+        for d in ("mfa.gov.dz", "embbratislava.mfa.gov.dz", "diplomatie.gov.tn", "mauretanien-embassy.de"):
+            assert not ar.is_skipped_domain(d) and ar._eligible(_row(domain=d))
+
+    def test_skip_domains_and_subdomains(self, monkeypatch):
+        monkeypatch.setenv("AI_RELEVANCE_SKIP_DOMAINS", "mfa.gov.dz")
         assert ar.is_skipped_domain("mfa.gov.dz")
         assert ar.is_skipped_domain("embbratislava.mfa.gov.dz")
         assert ar.is_skipped_domain("www.mfa.gov.dz")
@@ -58,7 +63,9 @@ class TestEligible:
 
     @pytest.mark.parametrize("kw", [
         {"relevance": 0}, {"relevance": 1}, {"deleted_at": datetime.now()}, {"ai_relevance_at": datetime.now()},
-        {"text": ""}, {"text": None}, {"domain": "embbratislava.mfa.gov.dz"},
+        {"text": ""}, {"text": None},
+        {"url": "https://embbratislava.mfa.gov.dz/fr/news-and-press-releases/x",
+         "text": "République Algérienne Démocratique et Populaire\nAmbassade d'Algérie à Bratislava\nالعربية"},
     ])
     def test_skipped(self, kw):
         assert not ar._eligible(_row(**kw))

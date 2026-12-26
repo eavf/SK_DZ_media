@@ -65,11 +65,17 @@ def is_tamazight(text: str | None, url: str | None = None, sample_chars: int = 3
 def translation_source(language: str | None, lang_detected: str | None) -> str | None:
     """Z čoho sa článok prekladá do francúzštiny: 'ar', 'ber' alebo None (neprekladá sa).
 
-    Tamazight zistený z textu alebo URL má prednosť pred jazykom z vyhľadávania (ten býva 'ar').
+    Tamazight zistený z textu alebo URL má prednosť pred jazykom z vyhľadávania (ten býva 'ar'). Stačí, že je arabský
+    text: správy MZV Alžírska majú titulok (a podľa neho `language`) francúzsky.
     """
     if TAMAZIGHT in (language, lang_detected):
         return TAMAZIGHT
-    return "ar" if (language or lang_detected) == "ar" else None
+    return "ar" if "ar" in (language, lang_detected) else None
+
+
+def needs_translation(value: str | None, source: str | None) -> bool:
+    """Treba titulok/snippet preložiť zo `source`? Správy MZV Alžírska majú francúzsky titulok a arabský text."""
+    return bool(value) and (source != "ar" or bool(_AR_CHAR_RE.search(value)))
 
 
 def detect_language(text: str | None, sample_chars: int = 3000) -> str | None:

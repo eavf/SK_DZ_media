@@ -25,7 +25,9 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from config.config import get_db_engine, require, init_context, get_settings
 import config.config as _config_mod
 import countries
-from text_filters import FILTER_LANGUAGES, RARE_LANGUAGES, TAMAZIGHT, language_name, slovak_context_terms
+from text_filters import (
+    FILTER_LANGUAGES, RARE_LANGUAGES, TAMAZIGHT, language_name, needs_translation, slovak_context_terms,
+)
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 load_dotenv()
@@ -1755,9 +1757,9 @@ def article_translate(article_id: int):
     texts, keys = [], []
     if not row[3]:  # content_text_fr
         texts.append(row[0]); keys.append("content_text_fr")
-    if not row[4] and row[1]:  # snippet_fr
+    if not row[4] and needs_translation(row[1], source):  # snippet_fr
         texts.append(row[1]); keys.append("snippet_fr")
-    if not row[5] and row[2]:  # title_fr
+    if not row[5] and needs_translation(row[2], source):  # title_fr
         texts.append(row[2]); keys.append("title_fr")
 
     if not texts:

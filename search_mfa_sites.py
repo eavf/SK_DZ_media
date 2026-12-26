@@ -14,8 +14,9 @@ Každý web má vlastný čítač (SITES):
 
 Slovensko sa hľadá v celom texte správy, nielen v titulku. Správy bez dátumu platia za nové odo dňa, keď sme ich
 prvýkrát videli (SEEN_FILE v bundle/). Weby, kde sú všetky správy na jednej stránke, nemajú odkaz na jednotlivú
-správu: dostane adresu stránky s parametrom ?sprava=<kľúč>, web ho ignoruje. Obsah takej adresy a článku
-z tuniského webu vyrobí virtual_page(), ktorú volá extract_articles_reworked.resolve_and_fetch().
+správu: dostane adresu stránky s parametrom ?sprava=<kľúč>, web ho ignoruje. Obsah takej adresy, článku
+z tuniského webu a správy MZV a veľvyslanectiev Alžírska (celý text je len v arabskej verzii) vyrobí virtual_page(),
+ktorú volá extract_articles_reworked.resolve_and_fetch().
 
 Použitie:
     python search_mfa_sites.py [--when 30d] [--country tn] [--output path/to/output.json]
@@ -38,7 +39,7 @@ from urllib.parse import parse_qs, urlparse
 from xml.etree import ElementTree
 
 from config.config import get_settings, init_cli
-from search_mfa_gov import cutoff_dt, save_mfa_bundle
+from search_mfa_gov import article_data, cutoff_dt, save_mfa_bundle
 from text_filters import detect_language, slovak_context_terms
 
 log = logging.getLogger("search_mfa_sites")
@@ -81,10 +82,10 @@ class SiteResult:
 
 # ── pomocné ───────────────────────────────────────────────────────────────────
 
-def _get(url: str) -> str:
-    """Obsah stránky; rovnaký fetch ako pri článkoch (neúplný certifikát, 403, relé)."""
+def _get(url: str, *, virtual: bool = True) -> str:
+    """Obsah stránky; rovnaký fetch ako pri článkoch (neúplný certifikát, 403, relé). virtual=False: skutočná stránka webu."""
     from extract_articles_reworked import is_robot_check, resolve_and_fetch   # neskorý import: modul importuje nás
-    _, _, body, _, _ = resolve_and_fetch(url, timeout=TIMEOUT)
+    _, _, body, _, _ = resolve_and_fetch(url, timeout=TIMEOUT, virtual=virtual)
     if is_robot_check(body):
         raise RuntimeError("web vrátil kontrolu robotov")
     return body
@@ -465,6 +466,10 @@ def virtual_page(url: str) -> str | None:
     if _host(url) == _host(TN_SITE):
         m = _TN_ARTICLE_RE.match(p.path)
         return _tn_page(m[1], m[2]) if m else None
+    if f".{_host(url)}".endswith(".mfa.gov.dz"):
+        data = article_data(url, lambda u: _get(u, virtual=False))
+        return data and build_page(data["title"], [b for b in html_blocks(data["html"]) if b != _SECTION] or [data["title"]],
+                                   _parse_day(data["day"]), data["lang"])
     key = (parse_qs(p.query).get(ITEM_PARAM) or [None])[0]
     if not key or _host(url) not in {_host(x) for pages in EMBASSY_PAGES.values() for x in pages}:
         return None

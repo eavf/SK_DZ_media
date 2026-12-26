@@ -15,7 +15,7 @@ import search_flow_news
 import translate
 import translate_tamazight
 from text_filters import (
-    TAMAZIGHT_QUERY_TERMS, TAMAZIGHT_SLOVAK_TERMS, detect_language, is_tamazight, translation_source,
+    TAMAZIGHT_QUERY_TERMS, TAMAZIGHT_SLOVAK_TERMS, detect_language, is_tamazight, needs_translation, translation_source,
     slovak_context_terms,
 )
 
@@ -49,6 +49,12 @@ def test_translation_source():
     assert translation_source("ar", None) == "ar" == translation_source(None, "ar")
     assert translation_source("ar", "ber") == "ber"      # jazyk z vyhľadávania bol odhadnutý ako arabčina
     assert translation_source("ber", None) == "ber" and translation_source("fr", None) is None
+    assert translation_source("fr", "ar") == "ar"       # MZV Alžírska: francúzsky titulok, arabský text
+
+
+def test_needs_translation_skips_french_title_of_arabic_text():
+    assert needs_translation("السيد شايب", "ar") and needs_translation("Aselway", "ber")
+    assert not needs_translation("M. Chaib reçoit l’ambassadeur", "ar") and not needs_translation(None, "ar")
 
 
 @pytest.mark.parametrize("module,func", [(extract_bulk, "translate_after_extraction"), (refetch_article, "_translate_article")])

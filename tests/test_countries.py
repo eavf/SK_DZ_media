@@ -142,28 +142,6 @@ class TestCountrySql:
         sql, params = countries.country_sql("tn")
         assert ":country" in sql and params == {"country": "tn"}
 
-
-class TestEmail:
-    ART = {"title": "t", "snippet": None, "url": "u", "lang": "fr"}
-
-    def test_grouped_by_country(self):
-        import scheduler
-        arts = [{**self.ART, "title": "S", "countries": ["Senegal"]}, {**self.ART, "title": "X", "countries": []},
-                {**self.ART, "title": "A", "countries": ["Alžírsko", "Tunisko"]}]
-        lines = scheduler._country_lines(arts, scheduler._article_lines)
-        assert [l for l in lines if l.startswith("===")] == [
-            "=== Alžírsko (1) ===", "=== Senegal (1) ===", "=== Nezaradené (1) ==="]
-        assert "1. [jazyk:fr] A" in lines and "3. [jazyk:fr] X" in lines
-        assert "   krajiny: Alžírsko, Tunisko" in lines
-        assert scheduler._empty_countries(arts) == "Bez nových článkov: Niger, Mauritánia"
-
-    def test_without_migration_flat(self):
-        import scheduler
-        lines = scheduler._country_lines([self.ART], scheduler._article_lines)
-        assert lines == ["1. [jazyk:fr] t", "   u"]
-        assert scheduler._empty_countries([self.ART]) is None
-
-
 class TestSwitcher:
     @pytest.fixture
     def client(self, monkeypatch):

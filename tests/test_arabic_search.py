@@ -68,6 +68,10 @@ class TestLanguageReport:
     def test_counts_unique_links(self, tmp_path):
         assert scheduler.language_report(_runs(tmp_path, ["fr"], ["fr", "ar", "ar"])) == ("arabčina 2, francúzština 1", [])
 
+    def test_rare_languages_are_summed(self, tmp_path):
+        codes = ["ar"] * 6 + ["fr"] * 5 + ["en"] * 4 + ["de"] * 3 + ["it"] * 2 + ["id", "fi", "tl"]
+        assert scheduler.language_report(_runs(tmp_path, codes))[0].endswith("nemčina 3, taliančina 2, ostatné 3")
+
     def test_missing_only_after_two_runs(self, tmp_path):
         assert scheduler.language_report(_runs(tmp_path, ["fr", "ar"], ["fr"]))[1] == []
 
@@ -87,9 +91,10 @@ class TestLanguageReport:
         monkeypatch.setattr(scheduler.smtplib, "SMTP", smtp)
         scheduler.send_notification(1, 0, None, [], languages=("francúzština 5", ["arabčina"]))
         msg = smtp.return_value.__enter__.return_value.send_message.call_args[0][0]
+        body = msg.get_body(("plain",)).get_content()
         assert msg["Subject"].startswith("⚠ chýba arabčina – ")
-        assert "Vyhľadávanie podľa jazyka: francúzština 5" in msg.get_content()
-        assert "nenašlo žiadny článok v jazyku: arabčina" in msg.get_content()
+        assert "Jazyky vyhľadávania: francúzština 5" in body
+        assert "nenašlo žiadny článok v jazyku: arabčina" in body
 
 
 def test_directory_excluded_from_q2_and_blocked():
@@ -137,5 +142,5 @@ class TestFlooding:
         monkeypatch.setattr(scheduler.smtplib, "SMTP", smtp)
         for flooding, shown in ((["Q2: 11 z 20 výsledkov je z katalog.dz"], True), ([], False)):
             scheduler.send_notification(1, 0, None, [], flooding=flooding)
-            body = smtp.return_value.__enter__.return_value.send_message.call_args[0][0].get_content()
+            body = smtp.return_value.__enter__.return_value.send_message.call_args[0][0].get_body(("plain",)).get_content()
             assert ("zaplavil" in body) is shown and ("katalog.dz" in body) is shown

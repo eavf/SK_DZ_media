@@ -14,7 +14,7 @@ from config.config import get_settings
 logger = logging.getLogger("mailer")
 
 
-def send(to: str, subject: str, body: str) -> bool:
+def send(to: str, subject: str, body: str, html: str | None = None) -> bool:
     """True = odovzdané SMTP serveru. Chyba sa len zaloguje (bez adresy príjemcu)."""
     s = get_settings()
     if not s.smtp_host or not to:
@@ -24,6 +24,8 @@ def send(to: str, subject: str, body: str) -> bool:
         msg = EmailMessage()
         msg["Subject"], msg["From"], msg["To"] = subject, s.smtp_user, to
         msg.set_content(body)
+        if html:
+            msg.add_alternative(html, subtype="html")
         with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=15) as srv:
             srv.ehlo()
             srv.starttls()

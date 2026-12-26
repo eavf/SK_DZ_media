@@ -24,6 +24,7 @@ from datetime import date, datetime
 from email.message import EmailMessage
 from urllib.parse import urlparse
 
+import digest
 import mailer
 import subscriptions
 import task_status
@@ -154,15 +155,6 @@ def _display_title_snippet(title, snippet, url, final_url, text_body) -> tuple[s
     return head, slovak_excerpt(text_body, SLOVAK_RE) or (snippet if clean else None)
 
 
-def _ai_line(ai_rel, conf, reason) -> str | None:
-    """„AI: nerelevantné (90 %) – dôvod“ alebo None (neposúdené, napr. mfa.gov.dz)."""
-    if ai_rel is None:
-        return None
-    label = "relevantné" if int(ai_rel) == 1 else "nerelevantné"
-    pct = f" ({conf} %)" if conf is not None else ""
-    return f"AI: {label}{pct}" + (f" – {reason}" if reason else "")
-
-
 def _ai_select(conn) -> str:
     """Stĺpce AI návrhu do SELECTu; bez migrácie 004 NULL (mail funguje aj bez nej)."""
     try:
@@ -256,43 +248,10 @@ def _add_countries(engine, articles: list[dict]) -> None:
         a["countries"] = [c["name"] for c in by_id.get(a["id"], [])]
 
 
-def group_by_country(articles: list[dict]) -> list[tuple[str | None, list[dict]]]:
-    """[(krajina, články)] v poradí z konfigurácie. Článok s viacerými krajinami je len pri prvej z nich.
-
-    Bez údajov o krajinách (migrácia 006 chýba) jedna skupina bez názvu — mail vyzerá ako predtým.
-    """
-    if not any("countries" in a for a in articles):
-        return [(None, articles)] if articles else []
-    from countries import names
-    groups: dict[str, list[dict]] = {}
-    for a in articles:
-        groups.setdefault((a.get("countries") or ["Nezaradené"])[0], []).append(a)
-    order = [*names().values(), "Nezaradené"]
-    return [(n, groups[n]) for n in order if n in groups]
-
-
-def _country_lines(articles: list[dict], render) -> list[str]:
-    """Riadky článkov po krajinách s nadpismi; číslovanie pokračuje cez celý zoznam."""
-    lines, i = [], 0
-    for name, items in group_by_country(articles):
-        if name:
-            lines += ([""] if lines else []) + [f"=== {name} ({len(items)}) ==="]
-        for a in items:
-            i += 1
-            lines += render(i, a)
-            if len(a.get("countries") or []) > 1:
-                lines.append(f"   krajiny: {', '.join(a['countries'])}")
-    return lines
-
-
-def _empty_countries(articles: list[dict]) -> str | None:
-    """„Bez nových článkov: Niger, Senegal“ — aby bolo jasné, že krajina nevypadla."""
-    if not any("countries" in a for a in articles):
-        return None
-    from countries import names
-    seen = {n for a in articles for n in a.get("countries") or []}
-    missing = [n for n in names().values() if n not in seen]
-    return f"Bez nových článkov: {', '.join(missing)}" if missing else None
+def _article_url(url: str | None, final_url: str | None) -> str | None:
+    """Presmerovanie cez Google (google.com/goto?…) nahradí skutočnou adresou článku."""
+    host = urlparse(url or "").netloc.removeprefix("www.")
+    return final_url if final_url and (host == "google.com" or host.endswith(".google.com")) else url
 
 
 def fetch_reseen_articles(run_ids: list[int], run_start: datetime) -> list[dict]:
@@ -307,7 +266,7 @@ def fetch_reseen_articles(run_ids: list[int], run_start: datetime) -> list[dict]
         with engine.begin() as conn:
             rows = conn.execute(text(f"""
                 SELECT a.id, COALESCE(a.title_fr, a.title) AS title, a.title AS orig_title, a.url, a.final_url,
-                       COALESCE(a.lang_detected, a.language, '?') AS lang, {_ai_select(conn)},
+                       COALESCE(a.lang_detected, a.language, '?') AS lang, {_ai_select(conn)}, a.published_at_real,
                        CASE WHEN a.url LIKE '%.pdf' OR a.final_url LIKE '%.pdf' THEN a.content_text END AS pdf_text
                 FROM articles a
                 JOIN run_articles ra ON ra.article_id = a.id
@@ -322,8 +281,8 @@ def fetch_reseen_articles(run_ids: list[int], run_start: datetime) -> list[dict]
             if not lang or lang == "?":
                 lang = _detect_lang(r["orig_title"])
             title, _ = _display_title_snippet(r["title"], None, r["url"], r["final_url"], r["pdf_text"])
-            result.append({"id": r["id"], "title": title, "url": r["url"], "lang": lang,
-                           "ai": _ai_line(r["ai_relevance"], r["ai_relevance_conf"], r["ai_relevance_reason"])})
+            result.append({"id": r["id"], "title": title, "url": _article_url(r["url"], r["final_url"]), "lang": lang,
+                           "published": r["published_at_real"], "ai": r["ai_relevance"], "ai_reason": r["ai_relevance_reason"]})
         _add_countries(engine, result)
         return result
     except Exception as e:
@@ -349,7 +308,8 @@ def fetch_todays_articles(run_ids: list[int], run_start: datetime) -> tuple[list
                 SELECT a.id, a.title, a.title_fr, a.snippet, a.snippet_fr, a.url,
                        a.content_text IS NOT NULL AS has_text, COALESCE(a.lang_detected, a.language, '?') AS lang,
                        a.final_url, {_ai_select(conn)},
-                       CASE WHEN a.url LIKE '%.pdf' OR a.final_url LIKE '%.pdf' THEN a.content_text END AS pdf_text
+                       CASE WHEN a.url LIKE '%.pdf' OR a.final_url LIKE '%.pdf' THEN a.content_text END AS pdf_text,
+                       a.published_at_real
                 FROM articles a
                 JOIN run_articles ra ON ra.article_id = a.id
                 WHERE ra.run_id IN ({placeholders})
@@ -367,7 +327,7 @@ def fetch_todays_articles(run_ids: list[int], run_start: datetime) -> tuple[list
         verified, unverified = [], []
         for r in rows:
             (article_id, title, title_fr, snippet, snippet_fr, url, has_text, lang_detected,
-             final_url, ai_rel, ai_conf, ai_reason, pdf_text) = r
+             final_url, ai_rel, _, ai_reason, pdf_text, published) = r
             tr = translations.get(article_id, {})
             if not lang_detected or lang_detected == "?":
                 lang_detected = _detect_lang(title or snippet)
@@ -378,9 +338,11 @@ def fetch_todays_articles(run_ids: list[int], run_start: datetime) -> tuple[list
                 "id":      article_id,
                 "title":   shown_title,
                 "snippet": shown_snippet,
-                "url":     url,
+                "url":     _article_url(url, final_url),
                 "lang":    lang_detected,
-                "ai":      _ai_line(ai_rel, ai_conf, ai_reason),
+                "published": published,
+                "ai":      ai_rel,
+                "ai_reason": ai_reason,
             })
         _add_countries(engine, verified + unverified)
         return verified, unverified
@@ -405,6 +367,7 @@ def serpapi_errors(bundle_path=None) -> list[str]:
 
 
 EXPECTED_LANGUAGES = ("fr", "ar")   # hľadajú sa každý deň, v 7-dňovom okne sú vždy aspoň nejaké články
+LANGUAGES_SHOWN = 5                 # zvyšok sú krátke titulky so zle určeným jazykom (id, fi, tl…)
 LANGUAGE_GAP_RUNS = 2               # upozorniť, až keď jazyk chýba v toľkých behoch po sebe
 
 
@@ -432,7 +395,8 @@ def language_report(runs_dir=None) -> tuple[str | None, list[str]]:
         return None, []
     if not counts:
         return None, []
-    line = ", ".join(f"{language_name(lang)} {n}" for lang, n in counts[-1].items()) or "nič sa nenašlo"
+    top, rest = list(counts[-1].items())[:LANGUAGES_SHOWN], list(counts[-1].values())[LANGUAGES_SHOWN:]
+    line = ", ".join([f"{language_name(lang)} {n}" for lang, n in top] + ([f"ostatné {sum(rest)}"] if rest else [])) or "nič sa nenašlo"
     missing = [language_name(lang) for lang in EXPECTED_LANGUAGES if not any(c.get(lang) for c in counts)]
     return line, missing if len(counts) == LANGUAGE_GAP_RUNS else []
 
@@ -493,13 +457,23 @@ def service_problems() -> list[str]:
         return []
 
 
-def _article_lines(i: int, a: dict, snippet: bool = False) -> list[str]:
-    lines = [f"{i}. [jazyk:{a['lang']}] {a['title'] or '(bez názvu)'}"]
-    if snippet and a.get("snippet"):
-        lines.append(f"   {a['snippet']}")
-    if a.get("ai"):
-        lines.append(f"   {a['ai']}")
-    return lines + [f"   {a['url']}"]
+def _tech_summary(inserted, updated, articles, reseen, breakdown, languages, official_sites) -> list[tuple[str, str]]:
+    """Riadky „Technický súhrn“ na konci úplného e-mailu: prečo v ňom nie sú všetky nájdené články."""
+    new_bd, reseen_bd = breakdown or ({}, {})
+    out = [("Nové v databáze", f"{inserted}, v prehľade {len(articles or [])}")]
+    hidden = format_breakdown(new_bd, skip=("shown", "no_text_sk"))
+    if hidden:
+        out.append(("Vyradené filtrami", hidden))
+    out.append(("Opätovne nájdené", f"{updated}, v prehľade {len(reseen or [])}"))
+    hidden = format_breakdown(reseen_bd)
+    if hidden:
+        out.append(("Z nich vyradené", hidden))
+    if languages:
+        out.append(("Jazyky vyhľadávania", languages))
+    if official_sites[0]:
+        out.append(("Weby ministerstiev", official_sites[0]))
+        out.extend(("Nedostupný web", e) for e in official_sites[1])
+    return out + [("Dokončené", datetime.now().strftime("%d.%m.%Y %H:%M"))]
 
 
 def send_notification(
@@ -520,77 +494,40 @@ def send_notification(
         logger.info("SMTP nie je nakonfigurované — notifikácia preskočená.")
         return
 
-    subject = (
-        f"DZ News – pipeline zlyhala ({failed_step})"
-        if failed_step
-        else f"DZ News – {len(articles or [])} na posúdenie ({inserted} nových / {updated} znovu videných)"
-    )
-
-    if search_errors and not failed_step:
-        subject = f"⚠ chyba SerpAPI – {subject}"
-    elif service_errors:
-        subject = f"⚠ výpadok služby – {subject}"
-    elif languages[1]:
-        subject = f"⚠ chýba {', '.join(languages[1])} – {subject}"
-
-    if failed_step:
-        body = f"Pipeline zlyhala v kroku: {failed_step}\nSkontroluj logy v /app/logs/."
-    else:
-        lines = [
-            f"Denná pipeline prebehla úspešne.",
-            f"",
-            f"Nové články: {inserted}, z toho v maili: {len(articles or [])}"
-            + (f" (+ {len(unverified)} bez stiahnutého textu)" if unverified else ""),
-        ]
-        new_bd, reseen_bd = breakdown or ({}, {})
-        hidden = format_breakdown(new_bd, skip=("shown", "no_text_sk"))
-        if hidden:
-            lines.append(f"   vyradené filtrami: {hidden}")
-        lines.append(f"Znovu videné: {updated}, z toho v maili: {len(reseen or [])}")
-        hidden = format_breakdown(reseen_bd)
-        if hidden:
-            lines.append(f"   ostatné: {hidden}")
-        if languages[0]:
-            lines.append(f"Vyhľadávanie podľa jazyka: {languages[0]}")
-        if official_sites[0]:
-            lines.append(f"Weby MZV a veľvyslanectiev (TN, NE, MR, SN): {official_sites[0]}")
-            lines.extend(f"   nedostupné – {e}" for e in official_sites[1])
-        lines.append(f"Čas: {datetime.now().strftime('%Y-%m-%d %H:%M')}")
-        if languages[1]:
-            lines += ["", f"!!! Vyhľadávanie v posledných {LANGUAGE_GAP_RUNS} behoch nenašlo žiadny článok v jazyku: "
-                          f"{', '.join(languages[1])}"]
-        if search_errors:
-            lines.append("")
-            lines.append("!!! Vyhľadávanie SerpAPI vrátilo chybu — výsledky môžu chýbať:")
-            lines.extend(f"   {e}" for e in search_errors)
-        if flooding:
-            lines += ["", "!!! Jeden web zaplavil výsledky vyhľadávania a môže vytláčať ostatné "
-                          "(zváž vylúčenie z dopytu):"]
-            lines.extend(f"   {f}" for f in flooding)
-        if articles:
-            lines.append("")
-            lines += _country_lines(articles, lambda i, a: _article_lines(i, a, snippet=True))
-        empty = _empty_countries((articles or []) + (unverified or []))
-        if empty:
-            lines += ["", empty]
-        if unverified:
-            lines.append("")
-            lines.append(f"--- Neoverené – text sa nepodarilo stiahnuť, spomínajú Slovensko ({len(unverified)}) ---")
-            lines += _country_lines(unverified, lambda i, a: _article_lines(i, {**a, "ai": None}))
-        if reseen:
-            lines.append("")
-            lines.append(f"--- Znovu videné články ({len(reseen)}) ---")
-            lines += _country_lines(reseen, _article_lines)
-        body = "\n".join(lines)
-
+    alerts = []
+    if search_errors:
+        alerts.append(("Vyhľadávanie SerpAPI vrátilo chybu, výsledky môžu chýbať:", search_errors))
+    if languages[1]:
+        alerts.append((f"Vyhľadávanie v posledných {LANGUAGE_GAP_RUNS} behoch nenašlo žiadny článok v jazyku: "
+                       f"{', '.join(languages[1])}", []))
+    if flooding:
+        alerts.append(("Jeden web zaplavil výsledky vyhľadávania a môže vytláčať ostatné (zvážte vylúčenie z dopytu):", flooding))
     if service_errors:
-        body += "\n\n!!! Externé služby – problém:\n" + "\n".join(f"   {e}" for e in service_errors)
+        alerts.append(("Externé služby – problém:", service_errors))
 
     msg = EmailMessage()
-    msg["Subject"] = subject
     msg["From"] = s.smtp_user
     msg["To"] = s.notify_to
-    msg.set_content(body)
+    if failed_step:
+        msg["Subject"] = f"⚠ DZ News – denný beh zlyhal ({failed_step})"
+        details = "".join(f"\n\n{sentence}\n" + "\n".join(f"   {x}" for x in rows) for sentence, rows in alerts)
+        msg.set_content(f"Denný beh zlyhal v kroku {failed_step}, prehľad článkov sa nezostavil.\n"
+                        f"Podrobnosti sú v logoch (/app/logs/).{details}")
+    else:
+        d = digest.Digest(new=articles or [], reseen=reseen or [], unverified=unverified or [], alerts=alerts,
+                          tech=_tech_summary(inserted, updated, articles, reseen, breakdown, languages[0], official_sites))
+        warning = ("chyba SerpAPI" if search_errors else "výpadok služby" if service_errors
+                   else f"chýba {', '.join(languages[1])}" if languages[1] else "")
+        msg["Subject"] = digest.subject(d, warning)
+        try:
+            text, html = digest.render_text(d), digest.render_html(d)
+        except Exception:
+            # chyba vo vzhľade nesmie zhodiť denný beh ani zatajiť články
+            logger.exception("Prehľad sa nepodarilo zostaviť, posielam jednoduchý zoznam")
+            text, html = "\n".join(f"{a.get('title')}\n{a.get('url')}\n" for a in d.new + d.unverified + d.reseen), None
+        msg.set_content(text)
+        if html:
+            msg.add_alternative(html, subtype="html")
 
     try:
         with smtplib.SMTP(s.smtp_host, s.smtp_port) as srv:
@@ -607,27 +544,6 @@ def send_notification(
         logger.error("Odoslanie emailu zlyhalo: %s", e)
 
 
-def subscriber_mail(articles: list[dict], reseen: list[dict], unverified: list[dict]) -> tuple[str, str] | None:
-    """(predmet, text) pre odberateľov: tie isté články ako v maile pre NOTIFY_TO, bez technických hlásení. Nič nové → None."""
-    if not (articles or reseen or unverified):
-        return None
-    lines = [f"Denný prehľad článkov DZ News, {datetime.now().strftime('%d.%m.%Y')}",
-             f"Nové články: {len(articles)}, znova nájdené: {len(reseen)}"]
-    if articles:
-        lines += [""] + _country_lines(articles, lambda i, a: _article_lines(i, a, snippet=True))
-    empty = _empty_countries(articles + unverified)
-    if empty:
-        lines += ["", empty]
-    if unverified:
-        lines += ["", f"--- Text sa nepodarilo stiahnuť, spomínajú Slovensko ({len(unverified)}) ---"]
-        lines += _country_lines(unverified, lambda i, a: _article_lines(i, {**a, "ai": None}))
-    if reseen:
-        lines += ["", f"--- Znova nájdené staršie články ({len(reseen)}) ---"]
-        lines += _country_lines(reseen, _article_lines)
-    lines += ["", "--", "Tento e-mail dostávaš, lebo máš v DZ News zapnutý denný prehľad. Vypneš ho v aplikácii: Môj účet."]
-    return f"DZ News – denný prehľad: nové články {len(articles)}", "\n".join(lines)
-
-
 def send_subscribers(articles: list[dict], reseen: list[dict], unverified: list[dict]) -> None:
     """Každému odberateľovi samostatný e-mail (adresy ostatných nevidí). Nikdy nezhodí pipeline."""
     try:
@@ -635,10 +551,11 @@ def send_subscribers(articles: list[dict], reseen: list[dict], unverified: list[
             if not subscriptions.subscriptions_ready(conn):
                 return
             to = subscriptions.recipients(conn, s.notify_to)
-        mail = subscriber_mail(articles, reseen, unverified) if to else None
-        if not mail:
+        if not to or not (articles or reseen or unverified):
             logger.info("Denný prehľad odberateľom: nič na odoslanie (odberateľov: %s).", len(to))
             return
+        d = digest.Digest(new=articles, reseen=reseen, unverified=unverified, subscriber=True)
+        mail = digest.subject(d), digest.render_text(d), digest.render_html(d)
         sent = sum(mailer.send(address, *mail) for address in to)
         (logger.info if sent == len(to) else logger.error)("Denný prehľad odberateľom: odoslané %s z %s.", sent, len(to))
     except Exception as e:

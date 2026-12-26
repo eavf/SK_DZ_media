@@ -104,6 +104,7 @@ Key `.env` variables:
 | `FLASK_SECRET_KEY` | Flask session secret |
 | `FLASK_PORT` | Web server port (default: `5088`) |
 | `SMTP_HOST / SMTP_USER / SMTP_PASS / NOTIFY_TO` | Email notifications (optional) |
+| `PUBLIC_URL` | Public address of the web app for links in the daily e-mail (account settings, article record); empty = no links |
 | `NVIDIA_API_KEY` | NVIDIA API key for the AI sports filter and the AI relevance suggestion (optional — both are disabled without it) |
 | `NVIDIA_MODEL` | LLM model (default: `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
 | `NVIDIA_TRANSLATE_MODEL` | LLM model for `TRANSLATOR_BACKEND=nvidia` (default: `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
@@ -489,6 +490,7 @@ Kľúčové premenné v `.env`:
 | `FLASK_SECRET_KEY` | Secret pre Flask session |
 | `FLASK_PORT` | Port webservera (default: `5088`) |
 | `SMTP_HOST / SMTP_USER / SMTP_PASS / NOTIFY_TO` | Emailové notifikácie (voliteľné) |
+| `PUBLIC_URL` | Verejná adresa webu pre odkazy v dennom e-maile (nastavenia účtu, záznam článku); prázdne = bez odkazov |
 | `NVIDIA_API_KEY` | NVIDIA API kľúč pre AI filter športu a AI návrh relevancie (voliteľné — bez neho sú vypnuté) |
 | `NVIDIA_MODEL` | LLM model (default: `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
 | `NVIDIA_TRANSLATE_MODEL` | LLM model pre `TRANSLATOR_BACKEND=nvidia` (default: `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
@@ -876,6 +878,7 @@ Variables clés dans `.env` :
 | `FLASK_SECRET_KEY` | Secret de session Flask |
 | `FLASK_PORT` | Port du serveur web (défaut : `5088`) |
 | `SMTP_HOST / SMTP_USER / SMTP_PASS / NOTIFY_TO` | Notifications e-mail (optionnel) |
+| `PUBLIC_URL` | Adresse publique du site pour les liens du courriel quotidien (compte, fiche d’article) ; vide = sans liens |
 | `NVIDIA_API_KEY` | Clé API NVIDIA pour le filtre IA du sport et la suggestion de pertinence (optionnel — désactivés sans elle) |
 | `NVIDIA_MODEL` | Modèle LLM (par défaut : `nvidia/nemotron-3.5-super-vl-120b-a12b`) |
 | `NVIDIA_TRANSLATE_MODEL` | Modèle LLM pour `TRANSLATOR_BACKEND=nvidia` (par défaut : `nvidia/nemotron-3.5-super-vl-120b-a12b`) |

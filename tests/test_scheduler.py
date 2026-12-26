@@ -3,6 +3,7 @@ Tests for scheduler.py — email filtering helpers.
 """
 from __future__ import annotations
 
+import re
 import pytest
 
 from scheduler import _EMAIL_FILTER_SQL, _mentions_slovakia
@@ -141,19 +142,29 @@ class TestEmailBreakdown:
                                     ({"shown": 2, "deleted": 7, "sport": 3, "no_text": 2},
                                      {"shown": 4, "deleted": 10, "irrelevant": 3}))
         msg = smtp.return_value.__enter__.return_value.send_message.call_args[0][0]
-        body = msg.get_content()
-        assert "Nové články: 14, z toho v maili: 2" in body
-        assert "vyradené filtrami: šport (AI) 3, bez zmienky o Slovensku (zmazané) 7, " \
+        body = msg.get_body(("plain",)).get_content()
+        assert "Nové v databáze: 14, v prehľade 2" in body
+        assert "Vyradené filtrami: šport (AI) 3, bez zmienky o Slovensku (zmazané) 7, " \
                "text sa nestiahol, Slovensko nespomína 2" in body
-        assert "Znovu videné: 17, z toho v maili: 4" in body
-        assert "ostatné: označené ako nerelevantné 3, bez zmienky o Slovensku (zmazané) 10" in body
-        assert msg["Subject"] == "DZ News – 2 na posúdenie (14 nových / 17 znovu videných)"
+        assert "Opätovne nájdené: 17, v prehľade 4" in body
+        assert "Z nich vyradené: označené ako nerelevantné 3, bez zmienky o Slovensku (zmazané) 10" in body
+        assert re.fullmatch(r"DZ News – prehľad médií \d+\. \d+\. \d{4}, nové články: 2", msg["Subject"])
         assert "Externé služby" not in body
 
         scheduler.send_notification(14, 17, None, arts, service_errors=["AI kontrola športu: HTTP 404"])
         msg = smtp.return_value.__enter__.return_value.send_message.call_args[0][0]
         assert msg["Subject"].startswith("⚠ výpadok služby")
-        assert "AI kontrola športu: HTTP 404" in msg.get_content()
+        assert "AI kontrola športu: HTTP 404" in msg.get_body(("plain",)).get_content()
+        assert "AI kontrola športu: HTTP 404" in msg.get_body(("html",)).get_content()
+
+        monkeypatch.setattr(scheduler.digest, "render_html", lambda d: 1 / 0)         # chyba vzhľadu e-mail nezastaví
+        scheduler.send_notification(1, 0, None, arts)
+        msg = smtp.return_value.__enter__.return_value.send_message.call_args[0][0]
+        assert msg.get_content().startswith("t\nu\n")
+
+        scheduler.send_notification(0, 0, "extract_bulk.py", service_errors=["SMTP: x"])
+        msg = smtp.return_value.__enter__.return_value.send_message.call_args[0][0]
+        assert "zlyhal (extract_bulk.py)" in msg["Subject"] and "SMTP: x" in msg.get_content()
 
     def test_service_check_never_breaks_email(self, monkeypatch):
         import scheduler
@@ -186,24 +197,11 @@ class TestEmailArticleDisplay:
         from scheduler import _display_title_snippet
         assert _display_title_snippet("T", "S", "https://aps.dz/a", None, None) == ("T", "S")
 
-    def test_ai_line(self):
-        from scheduler import _ai_line
-        assert _ai_line(0, 90, "šport") == "AI: nerelevantné (90 %) – šport"
-        assert _ai_line(1, None, "") == "AI: relevantné"
-        assert _ai_line(None, None, None) is None
-
-    def test_ai_line_in_body(self, monkeypatch):
-        from unittest.mock import MagicMock
-        import scheduler
-        for k, v in {"smtp_host": "smtp.x", "notify_to": "a@b", "smtp_user": "u", "smtp_pass": "p",
-                     "smtp_port": 587}.items():
-            monkeypatch.setattr(scheduler.s, k, v, raising=False)
-        smtp = MagicMock()
-        monkeypatch.setattr(scheduler.smtplib, "SMTP", smtp)
-        art = {"title": "t", "snippet": "s", "url": "https://u", "lang": "fr", "ai": "AI: relevantné (85 %) – návšteva"}
-        scheduler.send_notification(1, 1, None, [art], [{**art, "title": "r"}], [], [])
-        body = smtp.return_value.__enter__.return_value.send_message.call_args[0][0].get_content()
-        assert body.count("   AI: relevantné (85 %) – návšteva\n   https://u") == 2
+    def test_google_redirect_is_replaced(self):
+        from scheduler import _article_url
+        assert _article_url("https://www.google.com/goto?url=x", "https://aps.dz/a") == "https://aps.dz/a"
+        assert _article_url("https://aps.dz/a", "https://aps.dz/a?amp") == "https://aps.dz/a"
+        assert _article_url("https://google.com/goto?url=x", None) == "https://google.com/goto?url=x"
 
 
 class TestTextHelpers:

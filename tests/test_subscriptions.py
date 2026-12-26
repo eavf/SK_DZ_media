@@ -7,13 +7,13 @@ import scheduler
 import subscriptions
 from test_account_requests import _login, db  # noqa: F401 — spoločná DB v pamäti
 
-ART = {"title": "Titulok", "snippet": "Úryvok", "url": "https://x.dz/1", "lang": "fr", "ai": "AI: relevantné", "countries": ["Alžírsko"]}
+ART = {"title": "Titulok", "snippet": "Úryvok", "url": "https://x.dz/1", "lang": "fr", "ai": 1, "ai_reason": "návšteva ministra", "countries": ["Alžírsko"]}
 
 
 @pytest.fixture
 def sent(monkeypatch, db):  # noqa: F811
     out = []
-    monkeypatch.setattr(mailer, "send", lambda to, subject, body: out.append((to, subject, body)) or True)
+    monkeypatch.setattr(mailer, "send", lambda to, subject, body, html: out.append((to, subject, body, html)) or True)
     monkeypatch.setattr(scheduler, "get_db_engine", app_module.get_db_engine)
     monkeypatch.setattr(scheduler.s, "notify_to", "Sef <sef@example.org>", raising=False)
     return out
@@ -37,6 +37,7 @@ def test_user_subscribes_and_gets_own_mail(db, sent):  # noqa: F811
     scheduler.send_subscribers([ART], [], [])
     assert [m[0] for m in sent] == ["prvy@example.org", "druhy@example.org"]
     assert "Titulok" in sent[0][2] and "https://x.dz/1" in sent[0][2] and "druhy@" not in sent[0][2] and "Môj účet" in sent[0][2]
+    assert "Titulok</a>" in sent[0][3] and "Technický" not in sent[0][2] + sent[0][3]
 
     first.post("/account/daily-email", data={"on": "0"})
     sent.clear()

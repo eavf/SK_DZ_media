@@ -85,3 +85,9 @@ def _no_ai_fallback(monkeypatch):
         for name in ("API_KEY", "BASE_URL", "MODELS", "DAILY_LIMIT"):
             monkeypatch.setenv(f"{prefix}_{name}", "")
     (_TMP / "bundle" / "ai_usage.json").unlink(missing_ok=True)      # denné počítadlo
+
+
+# ── 5. Odkazy v e-maile nezávisia od PUBLIC_URL v .env ──
+@pytest.fixture(autouse=True)
+def _no_public_url(monkeypatch):
+    monkeypatch.setenv("PUBLIC_URL", "")

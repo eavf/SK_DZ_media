@@ -38,7 +38,8 @@ def net(monkeypatch):
     for k, v in {"NVIDIA_API_KEY": "nv", "NVIDIA_MODEL": "main", "AI_RELEVANCE_MODEL": "main",
                  "AI_FALLBACK_API_KEY": "sk-or-x", "AI_FALLBACK_MODELS": "b1, b2"}.items():
         monkeypatch.setenv(k, v)
-    for k, v in {"_primary_failures": 0, "_skip_primary_until": 0.0, "_last_call": {}, "MIN_INTERVAL": 0}.items():
+    for k, v in {"_primary_failures": 0, "_skip_primary_until": 0.0, "_last_call": {}, "MIN_INTERVAL": 0,
+                 "GROQ_INTERVAL": 0}.items():
         monkeypatch.setattr(fb, k, v)
     monkeypatch.setattr(classify_ai, "_consecutive_failures", 0)
     monkeypatch.setattr(ai_relevance, "_consecutive_failures", 0)
@@ -246,3 +247,22 @@ class TestDailyLimit:
         with pytest.raises(OSError):
             fb.ask_fallback([], classify_ai._parse_answer)
         assert n.calls == []
+
+
+def test_groq_calls_are_spaced_by_its_minute_limits(net, monkeypatch):
+    """Groq: 10 dotazov a 8000 tokenov za minútu — dlhší rozostup ako pri iných, spoločný pre oba modely."""
+    monkeypatch.setattr(fb, "GROQ_INTERVAL", 10)
+    now, slept = [100.0], []
+
+    def sleep(s):
+        slept.append(round(s, 1))
+        now[0] += s
+    monkeypatch.setattr(fb.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(fb.time, "sleep", sleep)
+    net(m1=GOOD, m2=GOOD)
+    groq = fb.Provider("Groq", "gsk_x", "https://api.groq.com/openai/v1", ("m1", "m2"))
+    other = fb.Provider("X", "k", "https://x.example/v1", ("m1",))
+    for provider, model in ((groq, "m1"), (groq, "m2"), (other, "m1"), (other, "m1")):
+        fb._ask(provider, model, [])
+        now[0] += 1
+    assert slept == [9.0]

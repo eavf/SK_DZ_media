@@ -17,8 +17,9 @@ Premenné (.env), rovnako s predponou AI_FALLBACK2_:
                         web aj scheduler; dotaz sa započíta pred odoslaním. Ak sa počítadlo nedá zapísať, dotaz sa
                         neodošle.
 
-Groq bezplatne: 100 požiadaviek/deň a 8000 tokenov/min na model (12/2026). Pri teste 25. 12. 2026 na 22 článkoch mal
-gpt-oss-120b rovnakú zhodu ako hlavný model (relevancia 10 zo 14, šport 8 z 8), priemer 6 s na článok.
+Groq bezplatne na model: 10 požiadaviek a 8000 tokenov/min, 100 požiadaviek a 200 000 tokenov/deň (12/2026).
+Pri teste 25. 12. 2026 na 22 článkoch mal gpt-oss-120b rovnakú zhodu ako hlavný model (relevancia 10 zo 14,
+šport 8 z 8), priemer 6 s na článok.
 OpenRouter bez dobitého kreditu: 20 požiadaviek/min a 50/deň spolu na bezplatné modely (12/2026). Väčšina z nich
 je však trvalo preťažená (HTTP 429, zdieľaný limit poskytovateľa); pri teste 25. 12. 2026 odpovedali len Flint
 (nezávislý od NVIDIA, priemer 22 s na článok) a Nemotron (beží u NVIDIA).
@@ -49,7 +50,8 @@ KNOWN = {
 }
 REQUEST_TIMEOUT = 60
 MAX_TOKENS = 1500              # niektoré modely premýšľajú aj s vypnutým premýšľaním
-MIN_INTERVAL = 3.2             # s medzi volaniami (limit 20/min)
+MIN_INTERVAL = 3.2             # s medzi volaniami (OpenRouter: limit 20/min)
+GROQ_INTERVAL = 10             # s — Groq: 10 dotazov a 8000 tokenov/min; dotaz má odhadom 1000–1500 tokenov → 6/min
 MAX_RETRY_AFTER = 30           # s — pri limite 429 sa raz počká, ak si server vypýta najviac toľkoto
 DAY = 24 * 3600
 PRIMARY_MAX_FAILURES = 2
@@ -77,6 +79,10 @@ class Provider:
     @property
     def is_openrouter(self) -> bool:
         return "openrouter.ai" in self.base_url
+
+    @property
+    def min_interval(self) -> float:
+        return GROQ_INTERVAL if "api.groq.com" in self.base_url else MIN_INTERVAL
 
 
 def _provider(prefix: str) -> Provider | None:
@@ -165,7 +171,7 @@ def _ask(provider: Provider, model: str, messages: list[dict]) -> str:
         body["reasoning_effort"] = "low"
 
     for attempt in (1, 2):
-        pause = MIN_INTERVAL - (time.monotonic() - _last_call.get(provider.base_url, float("-inf")))
+        pause = provider.min_interval - (time.monotonic() - _last_call.get(provider.base_url, float("-inf")))
         if pause > 0:
             time.sleep(pause)
         _reserve(provider)

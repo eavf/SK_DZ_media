@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Žiadosť o účet – DZ News{% endblock %}
+{% block styles %}
+<style>
+  .reg{ max-width:520px; margin:24px auto 0; }
+  .reg label{ display:block; margin-bottom:14px; font-size:13px; color:var(--muted); }
+  .reg input, .reg textarea{ display:block; width:100%; min-width:0; box-sizing:border-box; margin-top:5px; padding:10px 12px;
+        font:inherit; font-size:14px; border-radius:10px; border:1px solid var(--line); background:rgba(255,255,255,.05); color:var(--text); }
+  .reg textarea{ min-height:90px; resize:vertical; }
+  .reg input:focus, .reg textarea:focus{ outline:none; border-color:rgba(100,180,255,.5); }
+  .reg .hp{ position:absolute; left:-9999px; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="card reg">
+  <h1>Žiadosť o účet</h1>
+  <div class="sub">O pridelení účtu rozhodne administrátor. Keď žiadosť schváli, príde ti e-mail.</div>
+  <div class="hr"></div>
+  <form method="post" action="{{ url_for('register') }}">
+    <label>Meno a priezvisko
+      <input name="full_name" value="{{ data.full_name }}" maxlength="{{ limits.full_name }}" autocomplete="name" required>
+    </label>
+    <label>E-mail
+      <input type="email" name="email" value="{{ data.email }}" maxlength="{{ limits.email }}" autocomplete="email" required>
+    </label>
+    <label>Organizácia (nepovinné)
+      <input name="organization" value="{{ data.organization }}" maxlength="{{ limits.organization }}" autocomplete="organization">
+    </label>
+    <label>Na čo účet potrebuješ
+      <textarea name="reason" maxlength="{{ limits.reason }}" required>{{ data.reason }}</textarea>
+    </label>
+    <label>Prihlasovacie meno
+      <input name="username" value="{{ data.username }}" minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{2,31}"
+             title="3 až 32 znakov: písmená bez diakritiky, číslice, bodka, pomlčka, podčiarkovník" autocomplete="username" required>
+    </label>
+    <label>Heslo (aspoň {{ min_len }} znakov)
+      <input type="password" name="password" minlength="{{ min_len }}" autocomplete="new-password" required>
+    </label>
+    <label>Heslo znova
+      <input type="password" name="confirm_password" minlength="{{ min_len }}" autocomplete="new-password" required>
+    </label>
+    <div class="hp" aria-hidden="true"><label>Nevypĺňaj <input name="{{ honeypot }}" tabindex="-1" autocomplete="off"></label></div>
+    <div class="small" style="margin-bottom:12px">Údaje uvidia len administrátori. Ak žiadosť zamietnu, zmažú sa.</div>
+    <div class="actions">
+      <button type="submit">Odoslať žiadosť</button>
+      <a class="pill" href="{{ url_for('login') }}">Späť na prihlásenie</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

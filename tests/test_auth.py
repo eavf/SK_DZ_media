@@ -27,6 +27,9 @@ class FakeDB:
         sql = " ".join(str(stmt).split())
         p = params or {}
         res = MagicMock()
+        if "information_schema.TABLES" in sql:      # bez migrácie 007 (žiadosti o účet)
+            res.scalar.return_value = 0
+            return res
         if "information_schema.COLUMNS" in sql:
             res.scalar.return_value = 1 if self.migrated else 0
             return res
@@ -76,6 +79,7 @@ def db(monkeypatch):
     engine.begin.return_value.__enter__.return_value = conn
     monkeypatch.setattr(app_module, "get_db_engine", lambda: engine)
     monkeypatch.setattr(app_module, "_password_columns_ready", False)
+    monkeypatch.setattr(app_module.account_requests, "_ready", False)
     monkeypatch.setitem(app_module.app.config, "SECRET_KEY", "test-secret")
     monkeypatch.setitem(app_module.app.config, "TESTING", True)
     return fake

@@ -32,15 +32,22 @@ def _routes():
             yield rule.endpoint, method, path
 
 
-def test_nothing_but_login_is_public(monkeypatch):
+def test_nothing_but_login_and_register_is_public(monkeypatch):
     client = _client(monkeypatch)
     for endpoint, method, path in _routes():
-        if endpoint in ("login", "logout", "static") or path.startswith("/api/"):
+        if endpoint in ("login", "logout", "static", "register") or path.startswith("/api/"):
             continue
         r = client.open(path, method=method)
         assert r.status_code == 302 and r.headers["Location"].startswith("/login"), (method, path)
     assert client.get("/login").status_code == 200
     assert client.get("/api/articles").status_code in (401, 503)      # vlastné kľúče, nie prihlásenie
+
+
+def test_only_admin_decides_about_account_requests(monkeypatch):
+    client = _client(monkeypatch, "power")
+    for action in ("approve", "reject"):
+        assert client.post(f"/account-request/1/{action}").status_code == 403
+    assert client.post("/user/1/email", data={"email": "a@b.sk"}).status_code == 403
 
 
 def test_return_to_page_after_login_but_not_to_post_action(monkeypatch):

@@ -1,4 +1,15 @@
 {% extends "base.html" %}
+{% block styles %}
+<style>
+  .mail-form{ display:flex; gap:8px; }
+  .mail-form input{ flex:1 1 auto; width:0; min-width:0; }
+  .req{ display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; margin-top:10px; padding:10px 12px;
+        border:1px solid var(--line); border-radius:10px; background:rgba(255,255,255,.03); }
+  .req > div:first-child{ flex:1 1 320px; min-width:0; overflow-wrap:anywhere; }
+  .req-reason{ margin-top:6px; font-size:13px; white-space:pre-line; }
+  .req-actions{ display:flex; flex-direction:column; gap:8px; }
+</style>
+{% endblock %}
 {% block content %}
 
 <div class="card">
@@ -9,16 +20,51 @@
     </div>
     <div class="badge">
       <span class="pill">{{ users|length }} účtov</span>
+      {% set missing = users | rejectattr("email") | list | length %}
+      {% if email_ready and missing %}<span class="pill warn">bez e-mailu: {{ missing }}</span>{% endif %}
     </div>
   </div>
 
   <div class="hr"></div>
+
+  {% if pending %}
+  <div class="box">
+    <h2>Žiadosti o účet <span class="pill warn">{{ pending|length }}</span></h2>
+    <div class="small">Údaje vyplnil žiadateľ, nie sú overené. Zamietnutím sa žiadosť aj s údajmi zmaže.</div>
+    {% for q in pending %}
+    <div class="req">
+      <div>
+        <div><strong>{{ q.full_name }}</strong>{% if q.organization %} · {{ q.organization }}{% endif %}</div>
+        <div class="small">{{ q.email }} · prihlasovacie meno <strong>{{ q.username }}</strong> · {{ q.created_at }}</div>
+        <div class="req-reason">{{ q.reason }}</div>
+      </div>
+      <div class="req-actions">
+        <form method="post" action="/account-request/{{ q.id }}/approve" class="actions" style="margin-top:0">
+          <select name="role" aria-label="Rola">
+            <option value="user" selected>user</option>
+            <option value="power">power</option>
+            <option value="admin">admin</option>
+          </select>
+          <button type="submit">Schváliť</button>
+        </form>
+        <form method="post" action="/account-request/{{ q.id }}/reject" class="actions" style="margin-top:0"
+              onsubmit="return confirm('Zamietnuť žiadosť a zmazať jej údaje?');">
+          <button type="submit" class="pill warn">Zamietnuť</button>
+          <label class="small"><input type="checkbox" name="notify" value="1"> oznámiť e-mailom</label>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="hr"></div>
+  {% endif %}
 
   <div class="box" style="max-width:480px">
     <h2>Pridať používateľa</h2>
     <form method="post" action="/user/create" class="actions" style="margin-top:0">
       <input type="text"     name="username" placeholder="username" required autocomplete="off">
       <input type="password" name="password" placeholder="heslo"    required autocomplete="new-password">
+      {% if email_ready %}<input type="email" name="email" placeholder="e-mail" maxlength="190" required autocomplete="off">{% endif %}
       <select name="role">
         <option value="user">user</option>
         <option value="power">power</option>
@@ -42,11 +88,11 @@
     <thead>
       <tr>
         <th>Username</th>
-        <th style="width:100px">Rola</th>
-        <th style="width:180px">Vytvorený</th>
-        <th style="width:220px">Zmeniť rolu</th>
-        <th style="width:320px">Heslo</th>
-        <th style="width:100px">Akcie</th>
+        <th style="width:175px">Rola</th>
+        {% if email_ready %}<th style="width:270px">E-mail</th>{% endif %}
+        <th style="width:95px">Vytvorený</th>
+        <th style="width:260px">Heslo</th>
+        <th style="width:85px">Akcie</th>
       </tr>
     </thead>
     <tbody>
@@ -60,19 +106,9 @@
           {% if u.must_change_password %}
             <span class="pill warn" style="margin-left:6px" title="Pri ďalšej akcii si musí zmeniť heslo">musí zmeniť heslo</span>
           {% endif %}
+          {% set k = contacts.get(u.id) %}
+          {% if k %}<div class="small">{{ k.full_name }}{% if k.organization %} · {{ k.organization }}{% endif %}<br>schválil {{ k.decided_by }}</div>{% endif %}
         </td>
-
-        <td>
-          {% if u.role == "admin" %}
-            <span class="pill warn">admin</span>
-          {% elif u.role == "power" %}
-            <span class="pill">power</span>
-          {% else %}
-            <span class="pill ok">user</span>
-          {% endif %}
-        </td>
-
-        <td class="small">{{ u.created_at }}</td>
 
         <td>
           {% if u.id != current_user.id %}
@@ -85,9 +121,27 @@
               <button type="submit">Uložiť</button>
             </form>
           {% else %}
-            <span class="small">—</span>
+            {% if u.role == "admin" %}
+              <span class="pill warn">admin</span>
+            {% elif u.role == "power" %}
+              <span class="pill">power</span>
+            {% else %}
+              <span class="pill ok">user</span>
+            {% endif %}
           {% endif %}
         </td>
+
+        {% if email_ready %}
+        <td>
+          <form method="post" action="/user/{{ u.id }}/email" class="mail-form">
+            <input type="email" name="email" value="{{ u.email or '' }}" placeholder="doplň e-mail" maxlength="190" required
+                   aria-label="E-mail používateľa {{ u.username }}" title="{{ u.email or '' }}" autocomplete="off">
+            <button type="submit">Uložiť</button>
+          </form>
+        </td>
+        {% endif %}
+
+        <td class="small">{{ (u.created_at|string)[:10] }}</td>
 
         <td>
           {% if u.id != current_user.id %}
@@ -100,7 +154,7 @@
             <form method="post" action="/user/{{ u.id }}/reset-password" class="actions" style="margin-top:6px"
                   onsubmit="return confirm('Nastaviť nové heslo pre {{ u.username }}?');">
               <input type="password" name="password" placeholder="nové heslo" minlength="{{ min_len }}"
-                     autocomplete="new-password" required style="min-width:140px">
+                     autocomplete="new-password" required style="width:130px; min-width:0">
               <button type="submit">Nastaviť</button>
             </form>
             {% if u.password_changed_at %}<div class="small">zmenené {{ u.password_changed_at }}</div>{% endif %}

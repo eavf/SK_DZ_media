@@ -13,6 +13,7 @@ import sys
 from sqlalchemy import text
 from werkzeug.security import generate_password_hash
 
+from account_requests import requests_ready, valid_email
 from config.config import get_db_engine, init_cli
 
 VALID_ROLES = ("admin", "power", "user")
@@ -40,6 +41,15 @@ def main():
     password_hash = generate_password_hash(password)
     engine = get_db_engine()
 
+    # E-mail je pri novom účte povinný; bez migrácie 007 stĺpec ešte nie je. Existujúcemu účtu sa mení na webe.
+    with engine.connect() as conn:
+        exists = conn.execute(text("SELECT id FROM users WHERE username = :u"), {"u": username}).fetchone()
+        ask_email = not exists and requests_ready(conn)
+    email = input("E-mail: ").strip() if ask_email else None
+    if ask_email and not valid_email(email):
+        print("E-mail je povinný a musí byť platný.")
+        sys.exit(1)
+
     with engine.begin() as conn:
         existing = conn.execute(
             text("SELECT id FROM users WHERE username = :u"),
@@ -57,6 +67,8 @@ def main():
                 text("INSERT INTO users (username, password_hash, role) VALUES (:u, :h, :r)"),
                 {"u": username, "h": password_hash, "r": args.role},
             )
+            if email:
+                conn.execute(text("UPDATE users SET email = :e WHERE username = :u"), {"e": email, "u": username})
             print(f"Používateľ '{username}' vytvorený (role={args.role}).")
 
 

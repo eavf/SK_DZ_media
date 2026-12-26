@@ -224,6 +224,7 @@ mariadb -u root -p < migrations/000_init_schema.sql                      # datab
 mariadb -u root -p dz_news < migrations/004_ai_relevance.sql             # AI návrh relevancie
 mariadb -u root -p dz_news < migrations/005_user_password_change.sql     # vynútená zmena hesla
 mariadb -u root -p dz_news < migrations/006_countries.sql               # krajiny článkov
+mariadb -u root -p dz_news < migrations/007_account_requests.sql        # žiadosti o účet
 ```
 
 Potom vytvor používateľa pre aplikáciu (nahraď `CHANGE_ME` vlastným heslom):
@@ -287,6 +288,7 @@ sudo /usr/local/bin/docker exec -it dz-app python create_admin.py
 | `004_ai_relevance.sql` | stĺpce `ai_relevance*` (AI návrh relevancie) — bez nej sa návrh preskočí |
 | `005_user_password_change.sql` | stĺpce `users.must_change_password`, `password_changed_at` — vynútená zmena hesla adminom; bez nej funguje len zmena vlastného hesla |
 | `006_countries.sql` | stĺpec `sources.country`, tabuľka `article_countries`; doterajšie články dostanú Alžírsko — **spusti pred nasadením verzie s krajinami**, inak sa články nových krajín z prvých behov označia ako alžírske |
+| `007_account_requests.sql` | stĺpec `users.email` a tabuľka `account_requests` (žiadosti o účet z `/register`); bez nej sa e-maily ani odkaz „Požiadať o účet“ nezobrazia |
 
 Príklad (003) — vlož do phpMyAdmin → SQL:
 

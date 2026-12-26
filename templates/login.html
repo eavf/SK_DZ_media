@@ -101,6 +101,9 @@
       </div>
       <button type="submit" class="login-btn">Prihlásiť sa</button>
     </form>
+    {% if can_register %}
+      <div class="small" style="margin-top:18px; text-align:center">Nemáš účet? <a href="{{ url_for('register') }}">Požiadať o účet</a></div>
+    {% endif %}
   </div>
 </div>
 {% endblock %}

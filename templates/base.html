@@ -33,6 +33,7 @@
           <a class="pill {% if request.path == '/account/password' %}ok{% endif %}" href="/account/password">Zmeniť heslo</a>
           {% if current_user.is_admin %}
             <a class="pill {% if request.path == '/users' %}ok{% endif %}" href="/users">Používatelia</a>
+            {% set waiting = pending_requests() %}{% if waiting %}<a class="pill warn" href="/users" title="Žiadosti o účet čakajú na rozhodnutie">žiadosti: {{ waiting }}</a>{% endif %}
           {% endif %}
           <form method="post" action="/logout" style="display:inline">
             <button type="submit" class="pill">Odhlásiť</button>

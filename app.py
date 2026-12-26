@@ -19,12 +19,15 @@ from flask import Flask, render_template, request, redirect, url_for, send_file,
 from flask_login import LoginManager, UserMixin, login_user, logout_user, current_user
 from dotenv import load_dotenv
 from sqlalchemy import text, bindparam
+from sqlalchemy.exc import IntegrityError
 from docx import Document
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from config.config import get_db_engine, require, init_context, get_settings
 import config.config as _config_mod
+import account_requests
 import countries
+import mailer
 import task_status
 from text_filters import (
     FILTER_LANGUAGES, RARE_LANGUAGES, TAMAZIGHT, language_name, needs_translation, slovak_context_terms,
@@ -67,6 +70,8 @@ def configure_logging(app, settings):
 
 app = Flask(__name__)
 app.config["SECRET_KEY"] = require(settings.flask_secret_key, "FLASK_SECRET_KEY")
+# cudzí web nesmie v mene prihláseného admina odoslať formulár (schválenie žiadosti, vytvorenie účtu…)
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 # za reverse proxy (Synology) – aby Flask vedel o pôvodnom HTTPS/hoste
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
 configure_logging(app, settings)
@@ -155,7 +160,7 @@ def load_user(user_id: str):
 
 
 # Bez prihlásenia je prístupné len toto; API má vlastné kľúče (api.py). Platí aj pre nové stránky bez dekorátora.
-_PUBLIC_ENDPOINTS = {"login", "logout", "static"}
+_PUBLIC_ENDPOINTS = {"login", "logout", "static", "register"}
 
 
 @app.before_request
@@ -181,6 +186,31 @@ def safe_next(target: str | None) -> str | None:
 def inject_can():
     """can('power') v šablónach: má prihlásený používateľ aspoň túto rolu?"""
     return {"can": lambda role: current_user.is_authenticated and current_user.has_role(role)}
+
+
+def _account_requests_ready() -> bool:
+    """Dá sa žiadať o účet? Bez migrácie 007 alebo pri chybe DB nie; prihlásenie to nesmie zhodiť."""
+    try:
+        with get_db_engine().connect() as conn:
+            return account_requests.requests_ready(conn)
+    except Exception:
+        logger.exception("Žiadosti o účet: stav tabuľky sa nepodarilo zistiť")
+        return False
+
+
+@app.context_processor
+def inject_account_requests():
+    def pending_requests() -> int:
+        """Počet čakajúcich žiadostí o účet pre horné menu admina."""
+        if not (current_user.is_authenticated and current_user.is_admin) or not _account_requests_ready():
+            return 0
+        try:
+            with get_db_engine().connect() as conn:
+                return account_requests.count_pending(conn)
+        except Exception:
+            logger.exception("Počet žiadostí o účet sa nepodarilo načítať")
+            return 0
+    return {"pending_requests": pending_requests}
 
 
 # po vynútení adminom smie používateľ len zmeniť heslo alebo sa odhlásiť
@@ -2411,15 +2441,84 @@ _VALID_ROLES = ("user", "power", "admin")
 @admin_required
 def users_page():
     engine = get_db_engine()
+    requests_ready = _account_requests_ready()
     with engine.connect() as conn:
         ready = password_columns_ready(conn)
         cols = "must_change_password, password_changed_at" if ready else "0 AS must_change_password, NULL AS password_changed_at"
         rows = conn.execute(text(f"""
-            SELECT id, username, role, created_at, {cols}
+            SELECT id, username, role, created_at, {"email" if requests_ready else "NULL AS email"}, {cols}
             FROM users
             ORDER BY role DESC, username
         """)).mappings().fetchall()
-    return render_template("users.html", users=rows, password_ready=ready, min_len=MIN_PASSWORD_LEN)
+    pending, contacts = [], {}
+    if requests_ready:
+        with engine.connect() as conn:
+            pending, contacts = account_requests.list_pending(conn), account_requests.contacts(conn)
+    return render_template("users.html", users=rows, password_ready=ready, min_len=MIN_PASSWORD_LEN,
+                           pending=pending, contacts=contacts, email_ready=requests_ready)
+
+
+@app.post("/user/<int:user_id>/email")
+@admin_required
+def user_set_email(user_id: int):
+    """E-mail účtu; je povinný, dá sa len zmeniť (účty spred migrácie 007 ho nemajú, kým ho admin nedoplní)."""
+    email = (request.form.get("email") or "").strip()
+    if not _account_requests_ready():
+        flash("Najprv spusti migráciu 007_account_requests.sql.", "warn")
+        return redirect(url_for("users_page"))
+    if not account_requests.valid_email(email):
+        flash("E-mail je povinný a musí byť platný.", "warn")
+        return redirect(url_for("users_page"))
+    with get_db_engine().begin() as conn:
+        row = conn.execute(text("SELECT username FROM users WHERE id = :id"), {"id": user_id}).fetchone()
+        if row:
+            conn.execute(text("UPDATE users SET email = :e WHERE id = :id"), {"e": email, "id": user_id})
+    if not row:
+        flash("Používateľ neexistuje.", "warn")
+    else:
+        logger.info("User email changed: id=%s by=%s", user_id, current_user.username)
+        flash(f"E-mail používateľa '{row[0]}' uložený.", "ok")
+    return redirect(url_for("users_page"))
+
+
+@app.post("/account-request/<int:request_id>/approve")
+@admin_required
+def account_request_approve(request_id: int):
+    role = request.form.get("role", "user")
+    if role not in _VALID_ROLES:
+        flash("Neplatná rola.", "warn")
+        return redirect(url_for("users_page"))
+    try:
+        with get_db_engine().begin() as conn:
+            req = account_requests.approve(conn, request_id, role, current_user.username)
+    except IntegrityError:
+        flash("Účet s týmto menom už existuje, žiadosť sa nedá schváliť. Zamietni ju, žiadateľ si zvolí iné meno.", "warn")
+        return redirect(url_for("users_page"))
+    if not req:
+        flash("Žiadosť už nečaká, medzitým o nej rozhodol niekto iný.", "warn")
+        return redirect(url_for("users_page"))
+    logger.info("Account request approved: username=%s role=%s by=%s", req["username"], role, current_user.username)
+    sent = mailer.send(req["email"], *account_requests.approved_mail(req, url_for("login", _external=True)))
+    flash(f"Účet '{req['username']}' ({role}) vytvorený. "
+          + ("Žiadateľ dostal e-mail." if sent else "E-mail sa nepodarilo odoslať, daj žiadateľovi vedieť."), "ok" if sent else "warn")
+    return redirect(url_for("users_page"))
+
+
+@app.post("/account-request/<int:request_id>/reject")
+@admin_required
+def account_request_reject(request_id: int):
+    with get_db_engine().begin() as conn:
+        req = account_requests.reject(conn, request_id)
+    if not req:
+        flash("Žiadosť už nečaká, medzitým o nej rozhodol niekto iný.", "warn")
+        return redirect(url_for("users_page"))
+    logger.info("Account request rejected: username=%s by=%s", req["username"], current_user.username)
+    note = ""
+    if request.form.get("notify") == "1":
+        sent = mailer.send(req["email"], *account_requests.rejected_mail(req))
+        note = " Žiadateľ dostal e-mail." if sent else " E-mail sa nepodarilo odoslať."
+    flash("Žiadosť zamietnutá, údaje zmazané." + note, "ok")
+    return redirect(url_for("users_page"))
 
 
 @app.post("/user/<int:user_id>/force-password")
@@ -2475,7 +2574,12 @@ def user_create():
     username = (request.form.get("username") or "").strip()
     password = request.form.get("password") or ""
     role = request.form.get("role", "user")
+    email_ready = _account_requests_ready()
+    email = (request.form.get("email") or "").strip() if email_ready else ""
 
+    if email_ready and not account_requests.valid_email(email):
+        flash("E-mail je povinný a musí byť platný.", "warn")
+        return redirect(url_for("users_page"))
     if not username or not password:
         flash("Username aj heslo sú povinné.", "warn")
         return redirect(url_for("users_page"))
@@ -2494,8 +2598,9 @@ def user_create():
         force = request.form.get("force_change") == "1" and password_columns_ready(conn)
         conn.execute(
             text("INSERT INTO users (username, password_hash, role{c}) VALUES (:u, :h, :r{v})".format(
-                c=", must_change_password" if force else "", v=", 1" if force else "")),
-            {"u": username, "h": generate_password_hash(password), "r": role},
+                c=(", must_change_password" if force else "") + (", email" if email else ""),
+                v=(", 1" if force else "") + (", :e" if email else ""))),
+            {"u": username, "h": generate_password_hash(password), "r": role, **({"e": email} if email else {})},
         )
     logger.info("User created: username=%s role=%s by=%s", username, role, current_user.username)
     flash(f"Používateľ '{username}' ({role}) vytvorený.", "ok")
@@ -2560,8 +2665,56 @@ def login():
             user = User(row[0], row[1], row[3], row[4])
             login_user(user)
             return redirect(safe_next(request.args.get("next")) or url_for("dashboard"))
+        if not row and _account_requests_ready():
+            with engine.connect() as conn:
+                pending = account_requests.pending_hash(conn, username)
+            if pending and check_password_hash(pending, password):
+                flash("Tvoja žiadosť o účet ešte čaká na schválenie.", "warn")
+                return render_template("login.html", can_register=True)
         flash("Nesprávne meno alebo heslo.", "error")
-    return render_template("login.html")
+    return render_template("login.html", can_register=_account_requests_ready())
+
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    """Žiadosť o účet (bez prihlásenia); účet vznikne až po schválení adminom."""
+    if current_user.is_authenticated:
+        return redirect(url_for("dashboard"))
+    if not _account_requests_ready():
+        abort(404)
+    data = account_requests.clean_form(request.form)
+
+    def form(error: str | None = None, code: int = 200):
+        if error:
+            flash(error, "warn")
+        return render_template("register.html", data=data, limits=account_requests.LIMITS, min_len=MIN_PASSWORD_LEN,
+                               honeypot=account_requests.HONEYPOT), code
+
+    if request.method == "GET":
+        return form()
+    done = "Žiadosť je odoslaná. Prihlásiť sa budeš môcť, keď ju administrátor schváli, príde ti e-mail."
+    if request.form.get(account_requests.HONEYPOT):
+        logger.info("Account request: vyplnené skryté pole, zahodené")
+        flash(done, "ok")
+        return redirect(url_for("login"))
+    password = request.form.get("password", "")
+    error = account_requests.validate(data) or validate_new_password(password, request.form.get("confirm_password", ""))
+    if error:
+        return form(error, 400)
+    taken = "Toto prihlasovacie meno je už obsadené, zvoľ si iné."
+    try:
+        with get_db_engine().begin() as conn:
+            if account_requests.is_full(conn):
+                return form("Momentálne je priveľa žiadostí, skús to neskôr.", 429)
+            if account_requests.username_taken(conn, data["username"]):
+                return form(taken, 409)
+            account_requests.save(conn, data, generate_password_hash(password))
+    except IntegrityError:
+        return form(taken, 409)
+    logger.info("Account request: username=%s", data["username"])
+    threading.Thread(target=mailer.send, args=(settings.notify_to, *account_requests.admin_mail(data)), daemon=True).start()
+    flash(done, "ok")
+    return redirect(url_for("login"))
 
 
 @app.route("/account/password", methods=["GET", "POST"])

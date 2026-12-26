@@ -36,7 +36,7 @@
 - **AI relevance suggestion** — an LLM suggests whether an article concerns Slovakia / Slovak–Algerian relations; it never changes the user's label
 - Export to **Word** and **CSV**
 - Scheduled pipeline with a daily **email summary** (new and re-seen articles, AI suggestion, reasons why articles were filtered out, SerpAPI errors)
-- **Authentication** — public read-only access plus three roles: `user`, `power`, `admin` (session-based, `users` table in DB)
+- **Authentication** — login required, three roles: `user`, `power`, `admin` (session-based, `users` table in DB)
 - **Read-only API and MCP server** — access to the articles for AI assistants such as Claude (API key required)
 - Dockerized deployment
 
@@ -210,13 +210,12 @@ The script logs a warning when a query has more than 4 `site:` operators or 1 50
 
 ### Authentication
 
-The app uses session-based authentication with four access levels:
+The app uses session-based authentication; without logging in only the login page is available (the API and MCP use their own keys):
 
 | Role | Access |
 |---|---|
-| Unauthenticated | Browse articles, view article detail, stats |
-| `user` | + Run pipeline: search, ingest, extract, translate |
-| `power` | + Label, delete and restore, export, paste article text, exclude domains |
+| `user` | Browse articles, article detail, stats; re-fetch and translate a single article |
+| `power` | + Run pipeline (search, ingest, extract), label, delete and restore, export, paste article text, exclude domains |
 | `admin` | + Edit article records, manage sources, queries, search terms and users, maintenance |
 
 Roles are hierarchical — each level includes everything below it.
@@ -422,7 +421,7 @@ docker pull eavfeavf/dz-news:latest
 - **AI návrh relevancie** — LLM navrhne, či sa článok týka Slovenska alebo slovensko-alžírskych vzťahov; označenie používateľa nikdy nemení
 - Export do **Word** a **CSV**
 - Automatická pipeline s denným **e-mailovým súhrnom** (nové a znovu videné články, AI návrh, dôvody vyradenia článkov, chyby SerpAPI)
-- **Autentifikácia** — verejné čítanie a tri roly: `user`, `power`, `admin` (session-based, tabuľka `users` v DB)
+- **Autentifikácia** — prístup len po prihlásení, tri roly: `user`, `power`, `admin` (session-based, tabuľka `users` v DB)
 - **API len na čítanie a MCP server** — prístup k článkom pre AI asistentov, napríklad Claude (vyžaduje API kľúč)
 - Dockerizované nasadenie
 
@@ -596,13 +595,12 @@ Skript zaloguje varovanie, keď má dopyt viac ako 4 operátory `site:` alebo 1 
 
 ### Autentifikácia
 
-Aplikácia používa session-based autentifikáciu so štyrmi úrovňami prístupu:
+Aplikácia používa session-based autentifikáciu; bez prihlásenia je dostupná len prihlasovacia stránka (API a MCP majú vlastné kľúče):
 
 | Rola | Prístup |
 |---|---|
-| Neprihlásený | Prehliadanie článkov, detail článku, štatistiky |
-| `user` | + Spúšťanie pipeline: search, ingest, extrakcia, preklad |
-| `power` | + Označovanie, mazanie a obnova, export, vloženie textu článku, vylúčenie domén |
+| `user` | Prehliadanie článkov, detail článku, štatistiky; opätovné stiahnutie a preklad článku |
+| `power` | + Spúšťanie pipeline (search, ingest, extrakcia), označovanie, mazanie a obnova, export, vloženie textu článku, vylúčenie domén |
 | `admin` | + Úprava záznamov článkov, správa zdrojov, dopytov, vyhľadávacích termínov a používateľov, údržba |
 
 Roly sú hierarchické — každá úroveň zahŕňa všetko z nižších úrovní.
@@ -810,7 +808,7 @@ docker pull eavfeavf/dz-news:latest
 - **Suggestion de pertinence par IA** — un LLM suggère si un article concerne la Slovaquie ou les relations slovaco-algériennes ; il ne modifie jamais l'étiquette de l'utilisateur
 - Export en **Word** et **CSV**
 - Pipeline planifié avec un **résumé quotidien par e-mail** (articles nouveaux et revus, suggestion de l'IA, motifs d'exclusion des articles, erreurs SerpAPI)
-- **Authentification** — lecture publique et trois rôles : `user`, `power`, `admin` (session Flask, table `users` en base)
+- **Authentification** — accès après connexion uniquement, trois rôles : `user`, `power`, `admin` (session Flask, table `users` en base)
 - **API en lecture seule et serveur MCP** — accès aux articles pour les assistants IA comme Claude (clé API requise)
 - Déploiement dockerisé
 
@@ -984,13 +982,12 @@ Le script émet un avertissement au-delà de 4 opérateurs `site:` ou de 1 500 c
 
 ### Authentification
 
-L'application utilise une authentification par session avec quatre niveaux d'accès :
+L'application utilise une authentification par session ; sans connexion, seule la page de connexion est accessible (l'API et le MCP ont leurs propres clés) :
 
 | Rôle | Accès |
 |---|---|
-| Non connecté | Navigation des articles, détail article, statistiques |
-| `user` | + Exécuter le pipeline : recherche, ingestion, extraction, traduction |
-| `power` | + Étiquetage, suppression et restauration, export, saisie du texte d'un article, exclusion de domaines |
+| `user` | Navigation des articles, détail article, statistiques ; nouveau téléchargement et traduction d'un article |
+| `power` | + Exécuter le pipeline (recherche, ingestion, extraction), étiquetage, suppression et restauration, export, saisie du texte d'un article, exclusion de domaines |
 | `admin` | + Modification des enregistrements, gestion des sources, des requêtes, des termes de recherche et des utilisateurs, maintenance |
 
 Les rôles sont hiérarchiques — chaque niveau inclut tout ce qui est en dessous.

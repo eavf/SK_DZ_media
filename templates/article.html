@@ -39,7 +39,7 @@
 {% endblock %}
 
 {% block topbar_right_extra %}
-  {% if current_user.is_authenticated and current_user.is_admin %}
+  {% if can('admin') %}
     <a class="pill warn" href="/article/{{ r['id'] }}/edit">Editovať</a>
   {% endif %}
   <a class="pill" href="{{ online_url }}" target="_blank" rel="noopener">Otvoriť online ↗</a>
@@ -101,7 +101,7 @@
       <div class="v">
         {% for c in article_countries %}<span class="pill ok" title="{{ basis_labels.get(c.basis, c.basis) }}">{{ c.name }}</span> {% else %}nezaradené{% endfor %}
         {% if article_countries %}<span style="opacity:.6;font-size:12px">({{ basis_labels.get(article_countries[0].basis, article_countries[0].basis) }})</span>{% endif %}
-        {% if current_user.is_authenticated and current_user.has_role('power') %}
+        {% if can('power') %}
         <details>
           <summary style="cursor:pointer;opacity:.6;font-size:12px;user-select:none">zmeniť ▾</summary>
           <form method="post" action="/article/{{ r['id'] }}/countries" style="margin-top:6px">
@@ -187,6 +187,7 @@
       <button type="submit" class="pill bad" style="border:none;cursor:pointer">Zmazať preklad</button>
     </form>
     {% endif %}
+    {% if can('power') %}
     <div class="hr" style="width:100%;margin:12px 0 8px"></div>
 
     <form method="post" action="/article/{{ r['id'] }}/set_content" style="width:100%">
@@ -246,6 +247,7 @@
         {% endif %}
       </div>
     </div>
+    {% endif %}
 
   </div>
 

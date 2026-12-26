@@ -288,7 +288,7 @@
           <th>Celkom</th>
           <th>Soft-del.</th>
           <th>Posledný výskyt</th>
-          <th>Akcie</th>
+          {% if can('admin') %}<th>Akcie</th>{% endif %}
         </tr>
       </thead>
       <tbody>
@@ -298,21 +298,25 @@
             <a href="/stats?days={{ days }}&domain={{ r.domain|urlencode }}" style="font-weight:700">{{ r.domain }}</a>
           </td>
           <td>
+            {% if can('admin') %}
             <form method="post" action="/source/note/{{ r.id }}" class="actions">
               <input type="text" name="note" value="{{ r.notes }}" placeholder="napr. e-shop / clickbait">
               <button type="submit">Uložiť</button>
             </form>
+            {% else %}{{ r.notes }}{% endif %}
           </td>
           <td><span class="pill ok">{{ r.saved }}</span></td>
           <td>{{ r.total_articles }}</td>
           <td>{{ r.soft_deleted }}</td>
           <td class="small">{{ r.last_seen }}</td>
+          {% if can('admin') %}
           <td>
             <form method="post" action="/source/unavoid/{{ r.id }}"
                   onsubmit="return confirm('Zrušiť umlčanie domény {{ r.domain }}?');">
               <button type="submit">Unmute</button>
             </form>
           </td>
+          {% endif %}
         </tr>
       {% endfor %}
       </tbody>

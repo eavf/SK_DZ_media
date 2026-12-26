@@ -30,7 +30,11 @@ def env(monkeypatch):
     engine = MagicMock()
     engine.begin.return_value.__enter__.return_value = conn
     monkeypatch.setattr(app_module, "get_db_engine", lambda: engine)
-    return app_module.app.test_client(), sqls
+    monkeypatch.setattr(app_module.login_manager, "_user_callback", lambda uid: app_module.User(1, "t", "power"))
+    client = app_module.app.test_client()
+    with client.session_transaction() as s:
+        s["_user_id"], s["_fresh"] = "1", True
+    return client, sqls
 
 
 def topbar(html: str) -> str:

@@ -153,6 +153,35 @@ def load_user(user_id: str):
     return None
 
 
+# Bez prihlásenia je prístupné len toto; API má vlastné kľúče (api.py). Platí aj pre nové stránky bez dekorátora.
+_PUBLIC_ENDPOINTS = {"login", "logout", "static"}
+
+
+@app.before_request
+def require_login():
+    if (request.endpoint in _PUBLIC_ENDPOINTS or request.path.startswith("/api/")
+            or current_user.is_authenticated):
+        return None
+    if request.method in ("GET", "HEAD"):
+        return login_manager.unauthorized()     # po prihlásení späť na žiadanú stránku
+    flash(login_manager.login_message, login_manager.login_message_category)
+    return redirect(url_for("login"))
+
+
+def safe_next(target: str | None) -> str | None:
+    """Cesta v tejto aplikácii, kam sa ide po prihlásení; adresa iného webu → None."""
+    target = target or ""
+    if not target.startswith("/") or target.startswith("//") or "\\" in target or re.search(r"[\x00-\x20]", target):
+        return None
+    return target
+
+
+@app.context_processor
+def inject_can():
+    """can('power') v šablónach: má prihlásený používateľ aspoň túto rolu?"""
+    return {"can": lambda role: current_user.is_authenticated and current_user.has_role(role)}
+
+
 # po vynútení adminom smie používateľ len zmeniť heslo alebo sa odhlásiť
 _PASSWORD_CHANGE_ALLOWED = {"account_password", "logout", "login", "static"}
 
@@ -1941,7 +1970,7 @@ def bulk_restore():
 
 
 @app.get("/search")
-@user_required
+@power_required
 def search_page():
     lb = latest_bundle_path()
     return render_template("search.html", latest_bundle=lb)
@@ -1964,7 +1993,7 @@ def _bundle_articles(bundle_path: str | None) -> list[dict]:
 
 
 @app.post("/search/run")
-@user_required
+@power_required
 def search_run():
     cmd = [PYTHON_BIN, "search_flow_news.py"]
     hl = request.form.get("hl", "").strip()
@@ -1995,7 +2024,7 @@ def search_run():
 
 
 @app.post("/search/mfa-run")
-@user_required
+@power_required
 def search_mfa_run():
     when = request.form.get("when", "").strip() or "30d"
     site = "others" if request.form.get("site") == "others" else "dz"
@@ -2076,13 +2105,13 @@ def _list_runs() -> list[dict]:
 
 
 @app.get("/process")
-@user_required
+@power_required
 def process_page():
     return render_template("process.html", runs=_list_runs(), latest_bundle=latest_bundle_path())
 
 
 @app.post("/process/ingest_latest")
-@user_required
+@power_required
 def process_ingest_latest():
     lb = request.form.get("bundle_path") or latest_bundle_path()
     if not lb:
@@ -2106,7 +2135,7 @@ def process_ingest_latest():
 
 
 @app.post("/process/extract_bulk")
-@user_required
+@power_required
 def process_extract_bulk():
     limit = request.form.get("limit", "50").strip() or "50"
     job_id = uuid.uuid4().hex[:12]
@@ -2122,7 +2151,7 @@ def process_extract_bulk():
 
 
 @app.get("/process/job/<job_id>")
-@user_required
+@power_required
 def job_status(job_id: str):
     from flask import jsonify
     job = _job_status(job_id)
@@ -2492,8 +2521,7 @@ def login():
         if row and check_password_hash(row[2], password):
             user = User(row[0], row[1], row[3], row[4])
             login_user(user)
-            next_page = request.args.get("next")
-            return redirect(next_page or url_for("dashboard"))
+            return redirect(safe_next(request.args.get("next")) or url_for("dashboard"))
         flash("Nesprávne meno alebo heslo.", "error")
     return render_template("login.html")
 

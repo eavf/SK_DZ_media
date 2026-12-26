@@ -58,8 +58,10 @@
       <h2>Rýchle akcie</h2>
       <div class="actions" style="margin-top:0">
         <a href="/browse"><button class="btn-primary" type="button">Otvoriť zoznam článkov</button></a>
+        {% if can('power') %}
         <a href="/export/csv?c=all&days=0&extraction=all&sk=0&rel=all&del=0&av=0"><button type="button">Export CSV (celá DB)</button></a>
         <a href="/export/word?c=all&days=0&extraction=all&sk=0&rel=all&del=0&av=0"><button type="button">Export Word (celá DB)</button></a>
+        {% endif %}
       </div>
     </div>
   </div>
@@ -83,6 +85,7 @@
   <h2>Moduly</h2>
   <div class="hub-grid">
 
+    {% if can('power') %}
     <div class="card hub-card">
       <div style="display:flex; justify-content:space-between; gap:10px;">
         <div>
@@ -109,17 +112,16 @@
       </div>
       <div class="hub-actions">
         <a href="/process"><button class="btn-primary" type="button">Spracovanie</button></a>
-        {% if current_user.is_authenticated and current_user.has_role('power') %}
-          <a href="/errors"><button type="button">Chyby</button></a>
-        {% endif %}
+        <a href="/errors"><button type="button">Chyby</button></a>
       </div>
     </div>
+    {% endif %}
 
     <div class="card hub-card">
       <div style="display:flex; justify-content:space-between; gap:10px;">
         <div>
           <h2 style="margin:0 0 4px;">Listovať</h2>
-          <div class="small">Prehľad článkov, archív, exporty.</div>
+          <div class="small">Prehľad článkov, archív{% if can('power') %}, exporty{% endif %}.</div>
         </div>
         <div class="hub-ico">📚</div>
       </div>

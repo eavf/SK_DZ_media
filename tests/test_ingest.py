@@ -247,6 +247,15 @@ class TestNewsItemToCandidate:
         base.update(kwargs)
         return base
 
+    def test_only_ministry_and_bratislava_embassy(self, monkeypatch):
+        import ingest_to_dz_news_reworked as ing
+        monkeypatch.setattr(ing, "BLOCKLIST_DOMAINS", {"*.mfa.gov.dz"})
+        monkeypatch.setattr(ing, "BLOCKLIST_EXCEPTIONS", {"embbratislava.mfa.gov.dz"})
+        for host, note in [("www.mfa.gov.dz", None), ("embbratislava.mfa.gov.dz", None),
+                           ("embkiev.mfa.gov.dz", "auto: blokovaná doména")]:
+            item = self._item(link=f"https://{host}/fr/mr-chaib-slovakia")
+            assert news_item_to_candidate(item, "q2", 1, "google_news", PREFERRED).auto_note == note
+
     def test_basic_candidate(self):
         c = news_item_to_candidate(self._item(), "q1", 1, "google_news", PREFERRED)
         assert c is not None

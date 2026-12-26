@@ -12,7 +12,7 @@ from collections import Counter
 
 import logging
 from config.config import init_context, init_cli, require
-from text_filters import TAMAZIGHT, TAMAZIGHT_QUERY_TERMS, find_bad_word, is_tamazight, slovak_context_terms
+from text_filters import TAMAZIGHT, TAMAZIGHT_QUERY_TERMS, find_bad_word, is_blocked_domain, is_tamazight, slovak_context_terms
 from search_mfa_gov import scrape_mfa
 import countries
 
@@ -44,6 +44,7 @@ TOPIC_KEYWORDS = s.topic_keywords
 SLOVAKIA_TERMS = s.search_terms.get("slovakia", [])
 ALGERIA_TERMS = s.search_terms.get("algeria", [])
 BLOCKLIST_DOMAINS = s.blocklist_domains
+BLOCKLIST_EXCEPTIONS = s.blocklist_exceptions
 ECOM_PATH_MARKERS = s.ecom_path_markers
 BAD_PATH_MARKERS = s.bad_path_markers
 TITLE_BAD_WORDS = s.title_bad_words
@@ -95,6 +96,10 @@ def build_query_preferred(domains: set[str], day: date | None = None) -> str:
     return f"{_short_slovak_terms()} {build_site_or(preferred_group(domains, day))}"
 
 
+# Katalóg firiem: od 23. 12. 2026 zapĺňal celý Q2 a vytláčal ostatné weby. Samotné blocklist_domains nestačí,
+# to filtruje až vrátené výsledky.
+MFA_WHEN = "7d"         # aj po niekoľkodňovom výpadku sa správy ministerstva doplnia; opakované sa neuložia znova
+Q2_EXCLUDED_SITES = ("tidjara.dz",)
 Q2_MAIN_TERMS = 6     # prvé výrazy zo search_terms.json (Slovensko, Bratislava); za nimi sú mená politikov
 
 
@@ -107,7 +112,8 @@ def build_query(terms: list[str] | None = None) -> str:
     terms = list(SLOVAKIA_TERMS if terms is None else terms)
     if terms:
         terms[Q2_MAIN_TERMS:Q2_MAIN_TERMS] = TAMAZIGHT_QUERY_TERMS
-    return f"site:.dz ({' OR '.join(terms)}) {unwanted_url_filters()}"
+    excluded = " ".join(f"-site:{d}" for d in Q2_EXCLUDED_SITES)
+    return f"site:.dz ({' OR '.join(terms)}) {unwanted_url_filters()} {excluded}"
 
 # Google News vracia len jazykové vydanie podľa hl: s hl=fr nenájde arabské články, ani keď je v dopyte arabský
 # výraz (od prechodu na google_news 15. 11. 2026 do 26. 12. 2026 ich takto chýbali desiatky). Preto Q2 aj s hl=ar.
@@ -578,7 +584,7 @@ def looks_unwanted_news_item(item: dict) -> bool:
         return True
 
     d = domain_of(link)
-    if d in BLOCKLIST_DOMAINS:
+    if is_blocked_domain(d, BLOCKLIST_DOMAINS, BLOCKLIST_EXCEPTIONS):
         return True
 
     low_link = link.lower()
@@ -717,6 +723,9 @@ def domain_stats(items: list[dict]) -> dict:
 # Helpers
 # ----------------------------
 
+RAW_NUM = 100      # Google vráti najviac ~100; na --num sa oreže až po vyradení blokovaných webov, inak zaberú miesto
+
+
 def parse_args():
     ap = argparse.ArgumentParser()
     ap.add_argument("--hl", default="fr")
@@ -832,7 +841,7 @@ def main() -> None:
         q1_raw = serpapi_google_news_search(
             query=q1,
             api_key=api_key,
-            num=num,
+            num=RAW_NUM,
             hl=hl,
             gl=gl,
             when=args.when
@@ -852,7 +861,7 @@ def main() -> None:
         q2_raw = serpapi_google_news_search(
             query=q2,
             api_key=api_key,
-            num=num,
+            num=RAW_NUM,
             hl=hl,
             gl=gl,
             when=args.when
@@ -931,7 +940,7 @@ def main() -> None:
             q3_raw = serpapi_google_news_search(
                 query=q3,
                 api_key=api_key,
-                num=num,
+                num=RAW_NUM,
                 hl=hl,
                 gl=gl,
                 when=args.when
@@ -958,7 +967,7 @@ def main() -> None:
     logger.info("\n[MFA] Scraping mfa.gov.dz press releases...")
     mfa_items: list[dict] = []
     try:
-        mfa_items = scrape_mfa("2d", SLOVAKIA_TERMS, logger)
+        mfa_items = scrape_mfa(MFA_WHEN, SLOVAKIA_TERMS, logger)
         logger.info("[MFA] Found %s matching press releases", len(mfa_items))
     except Exception:
         logger.exception("[MFA] Scraping failed, pokračujeme bez MFA výsledkov")

@@ -90,3 +90,52 @@ class TestLanguageReport:
         assert msg["Subject"].startswith("⚠ chýba arabčina – ")
         assert "Vyhľadávanie podľa jazyka: francúzština 5" in msg.get_content()
         assert "nenašlo žiadny článok v jazyku: arabčina" in msg.get_content()
+
+
+def test_directory_excluded_from_q2_and_blocked():
+    from pathlib import Path
+    sent = sfn.build_google_news_query(sfn.build_query(TERMS), "7d")
+    assert "-site:tidjara.dz" in sent and sent.startswith("site:.dz (Slovaquie OR ")
+    cfg = json.loads((Path(__file__).parents[1] / "config" / "url_cleanup.json").read_text(encoding="utf-8"))
+    assert set(sfn.Q2_EXCLUDED_SITES) <= set(cfg["blocklist_domains"])
+
+
+def test_real_blocklist_ministry_and_embassies():
+    from pathlib import Path
+    from text_filters import is_blocked_domain
+    cfg = json.loads((Path(__file__).parents[1] / "config" / "url_cleanup.json").read_text(encoding="utf-8"))
+    blocked = {d: is_blocked_domain(d, cfg["blocklist_domains"], cfg["blocklist_exceptions"]) for d in (
+        "mfa.gov.dz", "www.mfa.gov.dz", "embbratislava.mfa.gov.dz", "embkiev.mfa.gov.dz", "cggeneva.mfa.gov.dz",
+        "tidjara.dz", "aps.dz")}
+    assert [d for d, b in blocked.items() if b] == ["embkiev.mfa.gov.dz", "cggeneva.mfa.gov.dz", "tidjara.dz"]
+
+
+class TestFlooding:
+    def _bundle(self, tmp_path, **queries):
+        path = tmp_path / "b.json"
+        raw = {q: {"news_results": [{"link": f"https://www.{site}/{i}"} for i, site in enumerate(sites)]}
+               for q, sites in queries.items()}
+        path.write_text(json.dumps({"responses_raw": raw}), encoding="utf-8")
+        return path
+
+    def test_reported_over_half(self, tmp_path):
+        path = self._bundle(tmp_path, q2=["katalog.dz"] * 11 + ["x.dz"] * 9, q2_ar=["a.dz"] * 5 + ["b.dz"] * 5)
+        assert scheduler.flooding_sites(path) == ["Q2: 11 z 20 výsledkov je z katalog.dz"]
+
+    def test_few_results_and_preferred_not_reported(self, tmp_path):
+        path = self._bundle(tmp_path, q2=["aps.dz"] * 20, q2_ar=["katalog.dz"] * 9)
+        assert scheduler.flooding_sites(path) == []
+
+    def test_missing_bundle(self, tmp_path):
+        assert scheduler.flooding_sites(tmp_path / "nie.json") == []
+
+    def test_in_email(self, monkeypatch):
+        for k, v in {"smtp_host": "smtp.x", "notify_to": "a@b", "smtp_user": "u", "smtp_pass": "p",
+                     "smtp_port": 587}.items():
+            monkeypatch.setattr(scheduler.s, k, v, raising=False)
+        smtp = MagicMock()
+        monkeypatch.setattr(scheduler.smtplib, "SMTP", smtp)
+        for flooding, shown in ((["Q2: 11 z 20 výsledkov je z katalog.dz"], True), ([], False)):
+            scheduler.send_notification(1, 0, None, [], flooding=flooding)
+            body = smtp.return_value.__enter__.return_value.send_message.call_args[0][0].get_content()
+            assert ("zaplavil" in body) is shown and ("katalog.dz" in body) is shown

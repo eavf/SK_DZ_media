@@ -125,6 +125,14 @@ FILTER_LANGUAGES = (*COMMON_LANGUAGES, TAMAZIGHT)
 RARE_LANGUAGES = (TAMAZIGHT, "ha", "wo", "ff")      # miestne jazyky — v štatistikách zvýraznené
 
 
+def is_blocked_domain(domain: str, blocked: Iterable[str], exceptions: Iterable[str] = ()) -> bool:
+    """Je doména v blocklist_domains (url_cleanup.json)? „*.x.dz“ platí pre subdomény x.dz, nie pre x.dz samotnú."""
+    d = (domain or "").lower().removeprefix("www.")
+    if d in exceptions:
+        return False
+    return any(d.endswith(b[1:]) if b.startswith("*.") else d == b for b in blocked)
+
+
 def language_name(code: str | None) -> str:
     return LANGUAGE_NAMES.get(code or "", code or "neurčený")
 

@@ -201,7 +201,8 @@ class Settings:
     source_rank: dict[str, int]
     topic_keywords: dict[str, list[str]]
     search_terms: dict[str, list[str]]
-    blocklist_domains: set[str]
+    blocklist_domains: set[str]         # '*.x.dz' = všetky subdomény, samotná x.dz nie
+    blocklist_exceptions: set[str]
     ecom_path_markers: set[str]
     bad_path_markers: set[str]
     title_bad_words: set[str]
@@ -270,6 +271,7 @@ def _load_json_configs(paths: ProjectPaths) -> dict[str, Any]:
         preferred_domains=preferred_domains,
         drop_query_keys=_normalize_string_list(url_cleanup_cfg.get("drop_query_keys")),
         blocklist_domains=_normalize_string_list(url_cleanup_cfg.get("blocklist_domains")),
+        blocklist_exceptions=_normalize_string_list(url_cleanup_cfg.get("blocklist_exceptions")),
         ecom_path_markers=_normalize_string_list(url_cleanup_cfg.get("ecom_path_markers")),
         bad_path_markers=_normalize_string_list(url_cleanup_cfg.get("bad_path_markers")),
         title_bad_words=_normalize_string_list(url_cleanup_cfg.get("title_bad_words")),

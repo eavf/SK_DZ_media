@@ -433,6 +433,34 @@ def language_report(runs_dir=None) -> tuple[str | None, list[str]]:
     return line, missing if len(counts) == LANGUAGE_GAP_RUNS else []
 
 
+FLOOD_MIN_RESULTS = 10      # pri menej výsledkoch je prevaha jedného webu bežná
+
+
+def flooding_sites(bundle_path=None) -> list[str]:
+    """Weby, ktoré tvoria viac ako polovicu výsledkov Q2 / Q2_AR v najnovšom bundli — vytláčajú ostatné.
+
+    12/2026: katalóg firiem tidjara.dz zaplnil celý Q2 a z mailu to nebolo vidieť. Počíta sa zo surových výsledkov;
+    preferované médiá a výnimky z blokovania sa nehlásia (veľa správ odtiaľ je v poriadku). Nikdy nezhodí notifikáciu.
+    """
+    import json
+    from collections import Counter
+    out = []
+    try:
+        raw = json.loads((bundle_path or (paths.latest_dir / "news_bundle.json")).read_text(encoding="utf-8"))
+        wanted = set(s.preferred_domains) | set(s.blocklist_exceptions)
+        for q in ("q2", "q2_ar"):
+            items = ((raw.get("responses_raw") or {}).get(q) or {}).get("news_results") or []
+            sites = Counter(urlparse(i.get("link") or "").netloc.lower().removeprefix("www.") for i in items)
+            if len(items) < FLOOD_MIN_RESULTS:
+                continue
+            site, n = sites.most_common(1)[0]
+            if n * 2 > len(items) and site not in wanted:
+                out.append(f"{q.upper()}: {n} z {len(items)} výsledkov je z {site}")
+    except Exception as e:
+        logger.warning("Prevahu jedného webu sa nepodarilo zistiť: %s", e)
+    return out
+
+
 def service_problems() -> list[str]:
     """Nefunkčné externé služby pre e-mail (obnoví aj stav na dashboarde). Nikdy nezhodí notifikáciu."""
     try:
@@ -463,6 +491,7 @@ def send_notification(
     breakdown: tuple[dict[str, int], dict[str, int]] | None = None,
     service_errors: list[str] | None = None,
     languages: tuple[str | None, list[str]] = (None, []),
+    flooding: list[str] | None = None,
 ) -> None:
     if not s.smtp_host or not s.notify_to:
         logger.info("SMTP nie je nakonfigurované — notifikácia preskočená.")
@@ -508,6 +537,10 @@ def send_notification(
             lines.append("")
             lines.append("!!! Vyhľadávanie SerpAPI vrátilo chybu — výsledky môžu chýbať:")
             lines.extend(f"   {e}" for e in search_errors)
+        if flooding:
+            lines += ["", "!!! Jeden web zaplavil výsledky vyhľadávania a môže vytláčať ostatné "
+                          "(zváž vylúčenie z dopytu):"]
+            lines.extend(f"   {f}" for f in flooding)
         if articles:
             lines.append("")
             lines += _country_lines(articles, lambda i, a: _article_lines(i, a, snippet=True))
@@ -658,7 +691,7 @@ def run_pipeline() -> None:
             logger.error("SerpAPI: %s", e)
         breakdown = fetch_breakdown(run_ids, run_start) if run_ids else ({}, {})
         send_notification(inserted, updated, failed_step, articles, reseen, unverified, search_errors, breakdown,
-                          service_problems(), language_report())
+                          service_problems(), language_report(), flooding_sites())
         logger.info("=== Pipeline hotová — nových: %s, aktualizovaných: %s ===", inserted, updated)
     else:
         send_notification(0, 0, failed_step, [], [], service_errors=service_problems())

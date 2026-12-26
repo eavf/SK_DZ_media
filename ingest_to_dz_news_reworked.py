@@ -19,7 +19,7 @@ from config.config import get_db_engine, init_context, init_cli
 from extract_articles_reworked import DROP_QUERY_KEYS, canonicalize_url, find_bad_path_marker, fit_canonical  # jedna definícia pre ingest aj extrakciu
 from translate import translate_ar_fr
 from countries import assign_many
-from text_filters import find_bad_word
+from text_filters import find_bad_word, is_blocked_domain
 
 
 # ---------------------------------------------------------------------------
@@ -34,6 +34,7 @@ logger = logging.getLogger("ingest_to_dz_news")
 PREFERRED_DOMAINS = s.preferred_domains
 SOURCE_RANK = s.source_rank
 BLOCKLIST_DOMAINS = s.blocklist_domains or set()
+BLOCKLIST_EXCEPTIONS = s.blocklist_exceptions or set()
 TITLE_BAD_WORDS = s.title_bad_words or set()
 
 logger.info(
@@ -356,7 +357,7 @@ def news_item_to_candidate(item: dict, query_id: str, rank: int, engine: str, pr
 
     bad_marker = find_bad_path_marker(canon)
     bad_word = find_bad_word(f"{title or ''} {item.get('snippet') or ''}", TITLE_BAD_WORDS)
-    if dom in BLOCKLIST_DOMAINS:
+    if is_blocked_domain(dom, BLOCKLIST_DOMAINS, BLOCKLIST_EXCEPTIONS):
         auto_note = "auto: blokovaná doména"
     elif bad_marker:
         auto_note = f"auto: URL ({bad_marker})"

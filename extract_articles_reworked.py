@@ -409,7 +409,8 @@ def is_legacy_arabic_encoding(text: str) -> bool:
 
 # Weby, kde má HTML všetkých článkov rovnaký (nesprávny) dátum zo šablóny → platí dátum z vyhľadávania.
 # elmoudjahid.dz: 12 článkov z 6–12/2026 malo 26. 4. alebo 8. 5. 2026.
-UNRELIABLE_DATE_DOMAINS = {"elmoudjahid.dz"}
+# casbahtribune.dz: arabské články z 11/2026 mali 5. 4. 2023 (pevný čas v kóde stránky).
+UNRELIABLE_DATE_DOMAINS = {"elmoudjahid.dz", "casbahtribune.dz"}
 
 # aps.dz (Next.js): dáta stránky obsahujú dátumy menu (kategórie z 4. 3. 2024) aj iných článkov;
 # len pri zobrazenom článku nasleduje za publish_date celý text (fulltext). Úvodzovky sú v zdroji escapované.

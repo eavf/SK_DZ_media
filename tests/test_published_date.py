@@ -64,9 +64,12 @@ def test_search_date_from_text():
     assert ear.search_date_from_text("il y a 3 jours") is None and ear.search_date_from_text(None) is None
 
 
-def test_unreliable_domain_ignores_html_date(monkeypatch):
-    html = '<html><head><meta property="article:published_time" content="2026-04-26"></head><body>' + BODY + "</body></html>"
-    url = "https://www.elmoudjahid.dz/fr/actualite/x-1"
+@pytest.mark.parametrize("url,page_date", [
+    ("https://www.elmoudjahid.dz/fr/actualite/x-1", "2026-04-26"),
+    ("https://casbahtribune.dz/ar/non-classe/x/", "2023-04-05"),
+])
+def test_unreliable_domain_ignores_html_date(monkeypatch, url, page_date):
+    html = f'<html><head><meta property="article:published_time" content="{page_date}"></head><body>{BODY}</body></html>'
     monkeypatch.setattr(ear, "resolve_and_fetch", lambda u, **k: (url, 200, html, "text/html", b""))
     r = ear.extract_candidate(ear.CandidateArticle(url=url, title="Slovaquie"))
     assert r.extraction_ok and r.published_at_real is None

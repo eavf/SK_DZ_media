@@ -138,14 +138,14 @@ def topic_countries(title: str | None, body: str | None) -> list[str]:
 
 
 def query_countries(query_ids) -> list[str]:
-    """Krajiny podľa dopytov, ktoré článok našli: Q1–Q3/Q2_AR/MFA → dz, 'q4_tn' / 'q5_tn' → tn."""
+    """Krajiny podľa dopytov, ktoré článok našli: Q1–Q3/Q2_AR/MFA → dz, 'q4_tn' / 'q5_tn' / 'mfa_tn' → tn."""
     found = set()
     for q in query_ids:
         q = (q or "").lower()
         if q in _DZ_QUERIES:
             found.add("dz")
-        elif q.startswith(("q4_", "q5_")):
-            found.add(q[3:])
+        elif q.startswith(("q4_", "q5_", "mfa_")):
+            found.add(q.split("_", 1)[1])
     return [c for c in codes() if c in found]
 
 

@@ -22,28 +22,29 @@
       "media": ["lapresse.tn", "tap.info.tn", "mosaiquefm.net", "businessnews.com.tn"],
       "domains": ["kapitalis.com", "webmanagercenter.com", "leaders.com.tn", "africanmanager.com", "webdo.tn",
                   "tunisienumerique.com", "tunisie-tribune.com", "tuniscope.com", "nessma.tv", "espacemanager.com",
-                  "gnet.tn"],
+                  "gnet.tn", "diplomatie.gov.tn"],
       "terms": ["tunisi*", "tunis", "تونس"],
       "search_terms": ["Tunisie", "Tunisia", "تونس"]
     },
     {
       "code": "ne", "name": "Niger", "tld": "ne",
       "media": ["anp.ne", "lesahel.org", "actuniger.com", "airinfoagadez.com"],
-      "domains": ["nigerinter.com", "nigerdiaspora.net", "tamtaminfo.com"],
+      "domains": ["nigerinter.com", "nigerdiaspora.net", "tamtaminfo.com", "diplomatie.gouv.ne", "ambassadeniger.de"],
       "terms": ["niger", "nigérien*", "nigerien*", "niamey", "النيجر", "للنيجر"],
       "search_terms": ["Niger", "Niamey", "النيجر"]
     },
     {
       "code": "mr", "name": "Mauritánia", "tld": "mr",
       "media": ["ami.mr", "lequotidien.mr", "alakhbar.info", "saharamedias.net"],
-      "domains": ["cridem.org", "kassataya.com"],
+      "domains": ["cridem.org", "kassataya.com", "diplomatie.gov.mr", "mauretanien-embassy.de"],
       "terms": ["mauritani*", "nouakchott", "موريتاني"],
       "search_terms": ["Mauritanie", "Mauritania", "موريتانيا"]
     },
     {
       "code": "sn", "name": "Senegal", "tld": "sn",
       "media": ["aps.sn", "lesoleil.sn", "seneweb.com", "dakaractu.com"],
-      "domains": ["lequotidien.sn", "sudquotidien.sn", "senego.com", "pressafrik.com", "senenews.com"],
+      "domains": ["lequotidien.sn", "sudquotidien.sn", "senego.com", "pressafrik.com", "senenews.com",
+                  "diplomatie.gouv.sn", "ambasenegal-pl.com"],
       "terms": ["sénégal*", "senegal*", "السنغال", "للسنغال"],
       "search_terms": ["Sénégal", "Senegal", "السنغال"]
     }

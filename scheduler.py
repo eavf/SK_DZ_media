@@ -408,8 +408,9 @@ LANGUAGE_GAP_RUNS = 2               # upozorniť, až keď jazyk chýba v toľk�
 def search_languages(bundle: dict) -> dict[str, int]:
     """Počet nájdených článkov (bez opakovaní) podľa jazyka titulku, najčastejší prvý."""
     from collections import Counter
-    by_link = {i.get("link"): i.get("language") for r in (bundle.get("responses_clean") or {}).values()
-               for i in (r or {}).get("news_results") or []}
+    # weby MZV a veľvyslanectiev (mfa_<krajina>) nie sú z Google — výpadok jazyka by zakryli
+    by_link = {i.get("link"): i.get("language") for q, r in (bundle.get("responses_clean") or {}).items()
+               if not q.startswith("mfa_") for i in (r or {}).get("news_results") or []}
     return dict(Counter(by_link.values()).most_common())
 
 
@@ -431,6 +432,24 @@ def language_report(runs_dir=None) -> tuple[str | None, list[str]]:
     line = ", ".join(f"{language_name(lang)} {n}" for lang, n in counts[-1].items()) or "nič sa nenašlo"
     missing = [language_name(lang) for lang in EXPECTED_LANGUAGES if not any(c.get(lang) for c in counts)]
     return line, missing if len(counts) == LANGUAGE_GAP_RUNS else []
+
+
+def official_sites_report(bundle_path=None) -> tuple[str | None, list[str]]:
+    """(„skontrolované 6 zo 7, správy o Slovensku: 1“, nedostupné weby) z run.mfa_sites najnovšieho bundla."""
+    import json
+    try:
+        path = bundle_path or (paths.latest_dir / "news_bundle.json")
+        report = (json.loads(path.read_text(encoding="utf-8")).get("run") or {}).get("mfa_sites") or []
+        if not report:
+            return None, []
+        errors = [f"{r['name']}" + (f" ({r['domain']})" if r.get("domain") else "") + f": {r['error']}"
+                  for r in report if r.get("error")]
+        line = (f"skontrolované {len(report) - len(errors)} z {len(report)}, "
+                f"správy o Slovensku: {sum(r.get('found') or 0 for r in report)}")
+        return line, errors
+    except Exception as e:
+        logger.warning("Stav webov MZV sa nepodarilo zistiť: %s", e)
+        return None, []
 
 
 FLOOD_MIN_RESULTS = 10      # pri menej výsledkoch je prevaha jedného webu bežná
@@ -492,6 +511,7 @@ def send_notification(
     service_errors: list[str] | None = None,
     languages: tuple[str | None, list[str]] = (None, []),
     flooding: list[str] | None = None,
+    official_sites: tuple[str | None, list[str]] = (None, []),
 ) -> None:
     if not s.smtp_host or not s.notify_to:
         logger.info("SMTP nie je nakonfigurované — notifikácia preskočená.")
@@ -529,6 +549,9 @@ def send_notification(
             lines.append(f"   ostatné: {hidden}")
         if languages[0]:
             lines.append(f"Vyhľadávanie podľa jazyka: {languages[0]}")
+        if official_sites[0]:
+            lines.append(f"Weby MZV a veľvyslanectiev (TN, NE, MR, SN): {official_sites[0]}")
+            lines.extend(f"   nedostupné – {e}" for e in official_sites[1])
         lines.append(f"Čas: {datetime.now().strftime('%Y-%m-%d %H:%M')}")
         if languages[1]:
             lines += ["", f"!!! Vyhľadávanie v posledných {LANGUAGE_GAP_RUNS} behoch nenašlo žiadny článok v jazyku: "
@@ -691,7 +714,7 @@ def run_pipeline() -> None:
             logger.error("SerpAPI: %s", e)
         breakdown = fetch_breakdown(run_ids, run_start) if run_ids else ({}, {})
         send_notification(inserted, updated, failed_step, articles, reseen, unverified, search_errors, breakdown,
-                          service_problems(), language_report(), flooding_sites())
+                          service_problems(), language_report(), flooding_sites(), official_sites_report())
         logger.info("=== Pipeline hotová — nových: %s, aktualizovaných: %s ===", inserted, updated)
     else:
         send_notification(0, 0, failed_step, [], [], service_errors=service_problems())

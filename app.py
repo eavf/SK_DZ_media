@@ -1934,7 +1934,9 @@ def search_run():
 @user_required
 def search_mfa_run():
     when = request.form.get("when", "").strip() or "30d"
-    code, out = run_script([PYTHON_BIN, "search_mfa_gov.py", "--when", when])
+    site = "others" if request.form.get("site") == "others" else "dz"
+    script = "search_mfa_sites.py" if site == "others" else "search_mfa_gov.py"
+    code, out = run_script([PYTHON_BIN, script, "--when", when])
     lb = latest_bundle_path()
     mfa_articles = []
     if code == 0:
@@ -1943,7 +1945,7 @@ def search_mfa_run():
     else:
         flash("CHYBA: MFA prehľadávanie zlyhalo (pozri log).", "bad")
     return render_template("search.html", latest_bundle=lb, last_log=out, last_rc=code,
-                           mfa_articles=mfa_articles, mfa_when=when)
+                           mfa_articles=mfa_articles, mfa_when=when, mfa_site=site)
 
 
 def _run_db_stats() -> dict[str, dict]:

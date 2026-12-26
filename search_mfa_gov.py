@@ -166,8 +166,13 @@ def main() -> None:
         "responses_raw":   {"mfa": {"news_results": results}},
     }
 
-    if args.output:
-        output = Path(args.output).expanduser().resolve()
+    save_mfa_bundle(bundle, paths, log, args.output)
+
+
+def save_mfa_bundle(bundle: dict, paths, log: logging.Logger, output_path: str | None = None) -> None:
+    """Uloží bundle do output_path, inak do bundle/runs/mfa_… (používa aj search_mfa_sites.py)."""
+    if output_path:
+        output = Path(output_path).expanduser().resolve()
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(bundle, ensure_ascii=False, indent=2), encoding="utf-8")
         log.info("Saved: %s", output)

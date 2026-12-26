@@ -306,6 +306,15 @@ python search_mfa_gov.py --when 7d    # last 7 days
 
 Results are saved to a dedicated `mfa_<timestamp>` run directory inside `bundle/runs/` in the same format as `search_flow_news.py`, and can be ingested with the standard `ingest_to_dz_news_reworked.py`.
 
+### Ministries and embassies of the other countries
+
+`search_mfa_sites.py` does the same for the foreign ministries of Tunisia, Niger, Mauritania and Senegal and for their embassies covering Slovakia (Berlin for Niger and Mauritania, Warsaw for Senegal; no website was found for the Tunisian embassy in Budapest). It runs in every daily search, without SerpAPI, and looks for Slovakia in the full text. Unreachable sites are listed in the daily email.
+
+```bash
+python search_mfa_sites.py --when 30d               # all sites
+python search_mfa_sites.py --when 90d --country tn  # one country
+```
+
 **SSL note:** `mfa.gov.dz` uses an unverifiable SSL certificate. The scraper bypasses verification (`verify=False`) and suppresses the resulting warnings — this is expected and intentional.
 
 ### AI sports filter
@@ -682,6 +691,15 @@ python search_mfa_gov.py --when 7d    # posledných 7 dní
 ```
 
 Výsledky sa uložia do dedikovaného adresára `mfa_<timestamp>` v `bundle/runs/` v rovnakom formáte ako `search_flow_news.py` a možno ich ingestovať štandardným `ingest_to_dz_news_reworked.py`.
+
+### Ministerstvá a veľvyslanectvá ostatných krajín
+
+`search_mfa_sites.py` robí to isté pre ministerstvá zahraničných vecí Tuniska, Nigeru, Mauritánie a Senegalu a pre ich veľvyslanectvá príslušné pre SR (Niger a Mauritánia – Berlín, Senegal – Varšava; web tuniského veľvyslanectva v Budapešti sa nenašiel). Beží pri každom dennom vyhľadávaní, bez SerpAPI, a Slovensko hľadá v celom texte správ. Nedostupné weby uvedie denný e-mail.
+
+```bash
+python search_mfa_sites.py --when 30d               # všetky weby
+python search_mfa_sites.py --when 90d --country tn  # jedna krajina
+```
 
 **Poznámka k SSL:** `mfa.gov.dz` používa neoveriteľný SSL certifikát. Skript obchádza overenie (`verify=False`) a potláča príslušné varovania — je to zámerné.
 
@@ -1061,6 +1079,15 @@ python search_mfa_gov.py --when 7d    # 7 derniers jours
 ```
 
 Les résultats sont sauvegardés dans un répertoire dédié `mfa_<timestamp>` sous `bundle/runs/`, au même format que `search_flow_news.py`, et peuvent être ingérés avec `ingest_to_dz_news_reworked.py`.
+
+### Ministères et ambassades des autres pays
+
+`search_mfa_sites.py` fait de même pour les ministères des Affaires étrangères de la Tunisie, du Niger, de la Mauritanie et du Sénégal, et pour leurs ambassades compétentes pour la Slovaquie (Berlin pour le Niger et la Mauritanie, Varsovie pour le Sénégal ; aucun site trouvé pour l'ambassade de Tunisie à Budapest). Il s'exécute à chaque recherche quotidienne, sans SerpAPI, et cherche la Slovaquie dans le texte intégral. Les sites inaccessibles sont signalés dans l'e-mail quotidien.
+
+```bash
+python search_mfa_sites.py --when 30d               # tous les sites
+python search_mfa_sites.py --when 90d --country tn  # un seul pays
+```
 
 **Note SSL :** `mfa.gov.dz` utilise un certificat SSL non vérifiable. Le script contourne la vérification (`verify=False`) et supprime les avertissements correspondants — c'est intentionnel.
 

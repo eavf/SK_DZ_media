@@ -54,11 +54,15 @@
   {% endif %}
 
   <div class="hr"></div>
-  <h1>Search (mfa.gov.dz)</h1>
-  <div class="sub">Prehľadá press releases MFA priamo — bez SerpAPI.</div>
+  <h1>Search (ministerstvá zahraničných vecí)</h1>
+  <div class="sub">Prehľadá priamo weby MZV (pri ostatných krajinách aj veľvyslanectiev príslušných pre SR) — bez SerpAPI. V dennom behu sa kontrolujú automaticky.</div>
   <div class="actions" style="margin-top:12px">
     <form method="post" action="/search/mfa-run" class="actions" style="margin-top:0">
       <input class="mono" type="text" name="when" value="{{ mfa_when | default('') }}" placeholder="when (30d)" style="max-width:120px" title="Časové okno: 7d, 30d, 90d…">
+      <select name="site" style="max-width:320px" title="Ktoré weby prehľadať">
+        <option value="dz">Alžírsko (mfa.gov.dz)</option>
+        <option value="others" {% if mfa_site == "others" %}selected{% endif %}>Tunisko, Niger, Mauritánia, Senegal</option>
+      </select>
       <button type="submit">Prehľadať MFA</button>
     </form>
   </div>

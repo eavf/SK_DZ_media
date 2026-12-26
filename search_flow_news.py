@@ -14,6 +14,7 @@ import logging
 from config.config import init_context, init_cli, require
 from text_filters import TAMAZIGHT, TAMAZIGHT_QUERY_TERMS, find_bad_word, is_blocked_domain, is_tamazight, slovak_context_terms
 from search_mfa_gov import scrape_mfa
+from search_mfa_sites import scan_sites
 import countries
 
 # ----------------------------
@@ -977,6 +978,17 @@ def main() -> None:
         combined = rank_news_results(combined + mfa_items)
         save_json(mfa_response, run_dir / "news_mfa.json")
 
+    # Weby MZV a veľvyslanectiev ostatných krajín (bez SerpAPI, každý deň všetky)
+    mfa_sites: dict[str, dict] = {}
+    mfa_report: list[dict] = []
+    if not args.only_dz:
+        logger.info("\n[MFA] Weby MZV a veľvyslanectiev TN, NE, MR, SN...")
+        try:
+            mfa_sites, mfa_report = scan_sites(MFA_WHEN)
+        except Exception as e:
+            logger.exception("[MFA] Weby ostatných krajín zlyhali, pokračujeme bez nich")
+            mfa_report = [{"name": "všetky weby", "error": type(e).__name__}]
+
     others = {} if args.only_dz else search_other_countries(run_dir, when=args.when, hl=hl, api_key=api_key)
 
     others = {**arabic, **others}
@@ -984,7 +996,7 @@ def main() -> None:
     window_start, window_end = compute_window(args.when)
 
     fetched_at = datetime.fromtimestamp(ts)
-    for results in [q1_clean, q2_clean, q3_clean, mfa_response, *(o["clean"] for o in others.values())]:
+    for results in [q1_clean, q2_clean, q3_clean, mfa_response, *mfa_sites.values(), *(o["clean"] for o in others.values())]:
         if results:
             items = results.get("news_results") or []
             _enrich_dates(items, fetched_at)
@@ -1004,11 +1016,12 @@ def main() -> None:
             "sort": "date",
             "fallback_triggered": q3_raw is not None,
             "mfa_results": len(mfa_items),
+            "mfa_sites": mfa_report,
         },
         "queries": {"q1": q1, "q2": q2, "q3": q3, **{q: o["query"] for q, o in others.items()}},
-        "responses_raw": {"q1": q1_raw, "q2": q2_raw, "q3": q3_raw, "mfa": mfa_response,
+        "responses_raw": {"q1": q1_raw, "q2": q2_raw, "q3": q3_raw, "mfa": mfa_response, **mfa_sites,
                           **{q: o["raw"] for q, o in others.items()}},
-        "responses_clean": {"q1": q1_clean, "q2": q2_clean, "q3": q3_clean, "mfa": mfa_response,
+        "responses_clean": {"q1": q1_clean, "q2": q2_clean, "q3": q3_clean, "mfa": mfa_response, **mfa_sites,
                             **{q: o["clean"] for q, o in others.items()}},
     }
 

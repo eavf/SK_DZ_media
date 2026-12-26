@@ -28,6 +28,7 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 import logging
 
 from config.config import get_settings
+from search_mfa_sites import is_official_site, virtual_page
 from text_filters import detect_language, find_bad_word, slovak_context_terms, text_language
 
 s = get_settings()
@@ -282,11 +283,17 @@ def _fetch(url: str, timeout: tuple[int, int], proxy: str | None = None) -> tupl
 
     resp.raise_for_status()
     content_type = resp.headers.get("Content-Type", "")
+    if "json" in content_type.lower():
+        resp.encoding = "utf-8"     # inak requests háda kódovanie z celej odpovede (pri veľkej odpovedi minúty)
     return resp.url, resp.status_code, resp.text, content_type, resp.content
 
 
 def resolve_and_fetch(url: str, timeout: tuple[int, int] | None = None) -> tuple[str, int, str, str, bytes]:
     timeout = timeout or FETCH_TIMEOUT
+    # MZV Tuniska (React, dáta v API) a weby veľvyslanectiev, kde sú všetky správy na jednej stránke
+    page = virtual_page(url)
+    if page is not None:
+        return url, 200, page, "text/html; charset=utf-8", page.encode("utf-8")
     proxy = _relay_proxy()
     if proxy and wants_relay(url):
         log.info("relé (doména v FETCH_RELAY_DOMAINS): %s", url)
@@ -647,7 +654,8 @@ def extract_candidate(item: CandidateArticle) -> ExtractionResult:
         # Komerčné slová (title_bad_words: prix, offre, عرض…) len v titulku a snippete — v celom texte
         # dávali falošné zhody v politických článkoch ("à tout prix", "prix Nobel"; 11/2026).
         title_snippet = "\n".join(filter(None, [item.title or "", item.snippet or ""]))
-        result.commercial_word = find_bad_word(title_snippet, s.title_bad_words)
+        if not is_official_site(final_domain):
+            result.commercial_word = find_bad_word(title_snippet, s.title_bad_words)
         result.is_commercial = result.commercial_word is not None
 
         slovakia_terms = slovak_context_terms(s.search_terms.get("slovakia"))

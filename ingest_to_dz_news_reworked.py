@@ -19,6 +19,7 @@ from config.config import get_db_engine, init_context, init_cli
 from extract_articles_reworked import DROP_QUERY_KEYS, canonicalize_url, find_bad_path_marker, fit_canonical  # jedna definícia pre ingest aj extrakciu
 from translate import translate_ar_fr
 from countries import assign_many
+from search_mfa_sites import has_repeated_titles, is_official_site
 from text_filters import find_bad_word, is_blocked_domain
 
 
@@ -356,7 +357,7 @@ def news_item_to_candidate(item: dict, query_id: str, rank: int, engine: str, pr
     title_hash = sha256_hex(normalized_title) if normalized_title else ""
 
     bad_marker = find_bad_path_marker(canon)
-    bad_word = find_bad_word(f"{title or ''} {item.get('snippet') or ''}", TITLE_BAD_WORDS)
+    bad_word = None if is_official_site(dom) else find_bad_word(f"{title or ''} {item.get('snippet') or ''}", TITLE_BAD_WORDS)
     if is_blocked_domain(dom, BLOCKLIST_DOMAINS, BLOCKLIST_EXCEPTIONS):
         auto_note = "auto: blokovaná doména"
     elif bad_marker:
@@ -450,7 +451,8 @@ def dedupe_candidates(cands: list[ArticleCandidate], source_rank: dict[str, int]
 
     for c in best_by_url.values():
         # if no usable title, keep article as-is under unique fallback key
-        if not c.normalized_title:
+        # weby MZV a veľvyslanectiev: rôzne správy majú rovnaký titulok („Communiqué“, názov webu) — platí len URL
+        if not c.normalized_title or has_repeated_titles(c.domain):
             fallback_key = (c.domain, f"__no_title__::{c.url_hash}")
             best_by_title[fallback_key] = c
             continue

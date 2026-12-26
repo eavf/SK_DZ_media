@@ -6,7 +6,7 @@ Pre každý článok kde content_text IS NULL a deleted_at IS NULL:
   - ak text neobsahuje slovenský kontext → soft delete
   - ak text je komerčný → relevance=0
   - ak AI vyhodnotí článok ako šport → soft delete + relevance=0 (classify_ai.py)
-  - ak extrakcia zlyhala → zapíše chybu, článok ostáva v DB
+  - ak extrakcia zlyhala → zapíše chybu, článok ostáva v DB; šport sa posúdi podľa titulku a URL
   - nežiaduca URL zistená až po presmerovaní (google.com/goto → /match-results/ …) → relevance=0
   - PDF bez čitateľného textu (sken, staré arabské kódovanie AXt) → soft delete + relevance=0
   - článok z google.com/goto sa preradí na skutočnú doménu (source_relink.py)
@@ -44,7 +44,7 @@ import task_status
 from config.config import get_db_engine, init_cli, init_context
 from text_filters import TAMAZIGHT, needs_translation, translation_source
 from translate import translate_ar_fr, translate_fields
-from classify_ai import ClassificationStopped, classify_and_mark, classify_pending
+from classify_ai import ClassificationStopped, classify_and_mark, classify_pending, classify_without_text
 from ai_relevance import ai_relevance_batch, assess_and_save, assess_pending
 from countries import assign_many
 from source_relink import mark_content_duplicate, mark_url_duplicate, relink_source
@@ -64,7 +64,7 @@ def _to_mysql_dt(iso: str | None) -> str | None:
 
 
 RETRY_AFTER_DAYS = 7  # prechodné chyby (timeout, sieť, 5xx) sa skúsia znova najskôr po N dňoch
-# Prechodná chyba = zopakuje sa automaticky; ostatné chyby sú trvalé (len ručne). Používa aj úvodná stránka app.py.
+# Prechodná chyba = zopakuje sa automaticky (aj 429 = priveľa požiadaviek); ostatné chyby sú trvalé (len ručne). Používa aj úvodná stránka app.py.
 # (COALESCE: chýbajúca chyba / status nesmie dať NULL, inak by článok vypadol z oboch skupín)
 # PDF bez čitateľného textu: sken bez textovej vrstvy alebo staré arabské fonty (QuarkXPress AXt).
 # OCR sa neoplatí (test 11/2026: univerzitné plagáty, noviny bez zmienky o Slovensku) → automaticky vyradiť.
@@ -78,7 +78,7 @@ UNREADABLE_PDF_ERRORS = {
 RETRY_MAX_AGE_DAYS = 30
 
 TRANSIENT_ERROR_SQL = ("((COALESCE(a.fetch_error IN ('TIMEOUT', 'NETWORK_UNREACHABLE', 'ROBOT_CHECK'), 0)"
-                       " OR COALESCE(a.http_status, 0) >= 500)"
+                       " OR COALESCE(a.http_status, 0) = 429 OR COALESCE(a.http_status, 0) >= 500)"
                        f" AND a.first_seen_at >= NOW() - INTERVAL {RETRY_MAX_AGE_DAYS} DAY)")
 
 
@@ -553,6 +553,8 @@ def main() -> int:
     # Dobehnutie AI klasifikácie pre články, kde predtým zlyhalo API
     if not args.dry_run and not ai_stopped:
         counts["ai_sport"] += classify_pending(limit=args.limit)["sport"]
+        # Nestiahnuté články filtrom športu inak neprejdú — posúdia sa aspoň podľa titulku a URL
+        counts["ai_sport"] += classify_without_text()["sport"]
     # Dobehnutie AI návrhov relevancie (staršie články, zlyhané volania)
     if not args.dry_run and not ai_rel_stopped:
         # veľký model ~10–25 s/článok — v dennom behu len malá dávka, staršie: python ai_relevance.py --apply

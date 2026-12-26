@@ -80,7 +80,8 @@ def test_bulk_translates_tamazight_before_ai(monkeypatch, lang, order):
         "save_result": lambda *a: "ok", "mark_content_duplicate": lambda *a: None, "assign_many": lambda *a: None,
         "classify_and_mark": lambda *a: steps.append("šport"), "assess_and_save": lambda *a: None,
         "translate_after_extraction": lambda *a: steps.append("preklad") or True,
-        "classify_pending": lambda limit: {"sport": 0}, "assess_pending": lambda limit: {"relevant": 0, "irrelevant": 0},
+        "classify_pending": lambda limit: {"sport": 0}, "classify_without_text": lambda: {"sport": 0},
+        "assess_pending": lambda limit: {"relevant": 0, "irrelevant": 0},
         "translate_missing_titles": lambda *a: 0, "translate_pending_tamazight": lambda: 0,
     }.items():
         monkeypatch.setattr(extract_bulk, name, value)

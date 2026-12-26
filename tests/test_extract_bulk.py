@@ -95,3 +95,8 @@ def test_fetch_blocked_uses_age_limit():
     sql, params = str(conn.execute.call_args.args[0]), conn.execute.call_args.args[1]
     assert "a.first_seen_at >= NOW() - INTERVAL :max_age DAY" in sql
     assert params == {"limit": 50, "max_age": extract_bulk.RETRY_MAX_AGE_DAYS}
+
+
+def test_too_many_requests_is_transient():
+    import extract_bulk
+    assert "COALESCE(a.http_status, 0) = 429" in extract_bulk.TRANSIENT_ERROR_SQL

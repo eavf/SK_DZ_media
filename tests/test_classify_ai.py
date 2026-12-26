@@ -107,3 +107,59 @@ class TestConsecutiveFailures:
         _mock_response(monkeypatch, status=429)
         with pytest.raises(ClassificationStopped):
             _call_ai("t", "c")
+
+
+def _row(id_, title, url="https://www.elmoudjahid.dz/fr/actualite/x-1", **kw):
+    return {"id": id_, "title": title, "title_fr": None, "snippet": None, "snippet_fr": None, "url": url, **kw}
+
+
+class TestWithoutText:
+    """Články, ktoré sa nepodarilo stiahnuť: šport podľa titulku a URL."""
+
+    @pytest.fixture
+    def run(self, monkeypatch):
+        def _run(rows, answer=(True, "badminton"), **kw):
+            conn = MagicMock()
+            conn.execute.return_value.mappings.return_value.fetchall.return_value = rows
+            engine = MagicMock()
+            engine.begin.return_value.__enter__.return_value = conn
+            ai = MagicMock(side_effect=answer) if isinstance(answer, (list, Exception)) else MagicMock(return_value=answer)
+            monkeypatch.setattr(classify_ai, "get_db_engine", lambda: engine)
+            monkeypatch.setattr(classify_ai, "_call_ai", ai)
+            monkeypatch.setattr(classify_ai, "_delay", lambda: 0)
+            counts = classify_ai.classify_without_text(**kw)
+            return counts, ai, [(str(c.args[0]), c.args[1]) for c in conn.execute.call_args_list[1:]]
+        return _run
+
+    def test_sport_deleted_with_note(self, run):
+        url = "https://www.elmoudjahid.dz/fr/sports/badminton-263180"
+        counts, ai, updates = run([_row(1, "Badminton — Algeria International", url)])
+        assert counts == {"sport": 1, "other": 0, "failed": 0}
+        assert url in ai.call_args.args[1]
+        sql, params = updates[0]
+        assert "deleted_at = NOW()" in sql and "relevance IS NULL" in sql
+        assert params == {"id": 1, "note": "auto: sport (AI, bez textu) – badminton"}
+
+    def test_other_waits_for_text(self, run):
+        # ai_checked_at ostáva NULL → po neskoršom stiahnutí článok posúdi classify_and_mark podľa textu
+        _, _, updates = run([_row(1, "Taux de participation aux APC")], (False, "elections"))
+        assert "ai_label = 'other'" in updates[0][0] and "ai_checked_at" not in updates[0][0]
+
+    def test_slovakia_in_title_or_snippet_is_skipped(self, run):
+        _, ai, updates = run([_row(1, "Football : Algérie - Slovaquie"), _row(2, "Football", snippet="match à Bratislava")])
+        assert not ai.called and not updates
+
+    def test_skipped_articles_do_not_use_up_limit(self, run):
+        counts, _, _ = run([_row(2, "Algérie - Slovaquie"), _row(1, "Classement FIFA")], limit=1)
+        assert counts["sport"] == 1
+
+    def test_dry_run_writes_nothing(self, run):
+        counts, _, updates = run([_row(1, "Classement FIFA")], apply=False)
+        assert counts["sport"] == 1 and not updates
+
+    def test_api_failure_changes_nothing(self, run):
+        counts, _, updates = run([_row(1, "a"), _row(2, "b"), _row(3, "c")], [ValueError("x"), RateLimited("429")])
+        assert counts == {"sport": 0, "other": 0, "failed": 2} and not updates
+
+    def test_google_redirect_url_not_sent(self):
+        assert "URL:" not in classify_ai._content_without_text(_row(1, "t", "https://www.google.com/goto?url=abc"))

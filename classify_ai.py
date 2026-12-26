@@ -16,6 +16,11 @@ Konfigurácia (.env):
 Ostatné:
   - ai_label='other', ai_checked_at=NOW()
 
+Článok, ktorý sa nepodarilo stiahnuť (classify_without_text), sa posúdi podľa titulku, URL a snippetu:
+  - šport → rovnako ako vyššie, poznámka 'auto: sport (AI, bez textu) – <dôvod>'
+  - inak  → ai_label='other', ai_checked_at ostáva NULL: znova sa nepýta, ale po stiahnutí textu sa posúdi text
+  - články so Slovenskom v titulku alebo snippete a ručne označené sa nemenia
+
 Pri zlyhaní modelu odpovie záložný poskytovateľ, ak je nastavený (ai_fallback.py).
 Ak API zlyhá, článok ostáva neklasifikovaný (ai_checked_at IS NULL) a skúsi sa pri ďalšom behu
 (classify_pending). Výpadok API teda nikdy nič nevyradí. Pri rate limite (429) alebo po
@@ -32,13 +37,14 @@ import logging
 import os
 import re
 import time
+from urllib.parse import unquote, urlparse
 
 import requests
 from sqlalchemy import text
 
 from ai_fallback import with_fallback
-from config.config import get_db_engine
-from text_filters import TAMAZIGHT
+from config.config import get_db_engine, get_settings
+from text_filters import TAMAZIGHT, slovak_context_terms
 
 logger = logging.getLogger("classify_ai")
 
@@ -277,3 +283,96 @@ def classify_pending(limit: int = 50, apply: bool = True) -> dict:
     logger.info("AI klasifikácia hotovo: sport=%s, other=%s, failed=%s",
                 counts["sport"], counts["other"], counts["failed"])
     return counts
+
+
+WITHOUT_TEXT_BATCH = 30     # nestiahnuté články na jeden beh (posudzuje sa len titulok, ~2 s na článok)
+
+
+def _mentions_slovakia(row) -> bool:
+    terms = slovak_context_terms(get_settings().search_terms.get("slovakia"))
+    combined = " ".join(row[k] or "" for k in ("title", "title_fr", "snippet", "snippet_fr")).lower()
+    return any(t.lower() in combined for t in terms)
+
+
+def _content_without_text(row) -> str:
+    """Náhrada textu pre AI: adresa (rubrika /sports/) a snippet. Adresa Google (goto) nič nehovorí."""
+    url = row["url"] or ""
+    host = urlparse(url).hostname or ""
+    parts = ["(The full text is not available. Decide from the title, URL and snippet; if unclear, answer sport=false.)"]
+    if host and host != "google.com" and not host.endswith(".google.com"):
+        parts.append(f"URL: {unquote(url)[:300]}")
+    snippet = row["snippet_fr"] or row["snippet"]
+    if snippet:
+        parts.append(f"Snippet: {snippet}")
+    return "\n".join(parts)
+
+
+def classify_without_text(limit: int = WITHOUT_TEXT_BATCH, apply: bool = True) -> dict:
+    """Posúdi podľa titulku a URL články, ktorých text sa nepodarilo stiahnuť (najnovšie prvé, každý raz).
+
+    apply=False: zavolá AI a vypíše výsledok, ale nič nezapíše (dry-run).
+    Vracia počty {'sport', 'other', 'failed'}.
+    """
+    counts = {"sport": 0, "other": 0, "failed": 0}
+    if not is_enabled():
+        return counts
+
+    engine = get_db_engine()
+    with engine.begin() as conn:
+        rows = conn.execute(text("""
+            SELECT a.id, a.title, a.title_fr, a.snippet, a.snippet_fr, COALESCE(a.final_url, a.url) AS url
+            FROM articles a
+            JOIN sources s ON s.id = a.source_id
+            WHERE a.content_text IS NULL
+              AND a.fetched_at IS NOT NULL
+              AND a.ai_label IS NULL
+              AND a.ai_checked_at IS NULL
+              AND a.relevance IS NULL
+              AND a.deleted_at IS NULL
+              AND s.is_avoided = 0
+              AND COALESCE(a.title, '') <> ''
+            ORDER BY a.id DESC
+        """)).mappings().fetchall()
+    rows = [r for r in rows if not _mentions_slovakia(r)][:limit]
+
+    for i, row in enumerate(rows):
+        if i:
+            time.sleep(_delay())
+        title = row["title_fr"] or row["title"]
+        try:
+            is_sport, reason = _call_ai(title, _content_without_text(row))
+        except ClassificationStopped as e:
+            logger.warning("AI klasifikácia bez textu zastavená (%s) — dokončí sa pri ďalšom behu.", e)
+            counts["failed"] += 1
+            break
+        except Exception as e:
+            logger.warning("AI klasifikácia bez textu zlyhala pre id=%s: %s", row["id"], e)
+            counts["failed"] += 1
+            continue
+
+        label = "sport" if is_sport else "other"
+        counts[label] += 1
+        logger.info("%sAI klasifikácia bez textu id=%s → %s (%s) | %s",
+                    "" if apply else "[DRY-RUN] ", row["id"], label, reason, title[:80])
+        if apply:
+            with engine.begin() as conn:
+                _mark_without_text(conn, row["id"], is_sport, reason)
+
+    if rows:
+        logger.info("AI klasifikácia bez textu hotovo: sport=%s, other=%s, failed=%s",
+                    counts["sport"], counts["other"], counts["failed"])
+    return counts
+
+
+def _mark_without_text(conn, article_id: int, is_sport: bool, reason: str) -> None:
+    """Zapíše výsledok; medzitým ručne označený, zmazaný alebo stiahnutý článok nechá tak."""
+    unchanged = "id = :id AND relevance IS NULL AND deleted_at IS NULL AND content_text IS NULL"
+    if is_sport:
+        note = "auto: sport (AI, bez textu)" + (f" – {reason}" if reason else "")
+        conn.execute(text(f"""
+            UPDATE articles
+            SET ai_label = 'sport', ai_checked_at = NOW(), deleted_at = NOW(), relevance = 0, relevance_note = :note
+            WHERE {unchanged}
+        """), {"id": article_id, "note": note[:255]})
+    else:
+        conn.execute(text(f"UPDATE articles SET ai_label = 'other' WHERE {unchanged}"), {"id": article_id})

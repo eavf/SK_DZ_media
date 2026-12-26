@@ -328,6 +328,7 @@ After a successful extraction, `extract_bulk.py` (and `refetch_article.py`) send
 
 **Safety rules:**
 - each article is classified only once (`ai_checked_at`); articles with a manually set `relevance` are never touched;
+- an article whose text could not be fetched is judged by its title, URL and snippet (note `auto: sport (AI, bez textu) – …`), unless title or snippet mentions Slovakia; if the text is fetched later, the text is judged;
 - if the API fails, the article stays unclassified and is retried on the next run — an API outage never excludes anything;
 - on rate limit (HTTP 429) or after 3 consecutive failures (30 s timeout per call) the AI check stops for the current run, so the pipeline never waits on an unavailable API;
 - without `NVIDIA_API_KEY` the filter is disabled and the pipeline behaves as before.
@@ -714,6 +715,7 @@ Po úspešnej extrakcii `extract_bulk.py` (aj `refetch_article.py`) pošle nadpi
 
 **Bezpečnostné pravidlá:**
 - každý článok sa klasifikuje len raz (`ai_checked_at`); články s ručne nastavenou `relevance` AI nikdy nemení;
+- článok, ktorý sa nepodarilo stiahnuť, sa posúdi podľa titulku, URL a snippetu (poznámka `auto: sport (AI, bez textu) – …`), ak titulok ani snippet nespomína Slovensko; keď sa text neskôr stiahne, posúdi sa text;
 - ak API zlyhá, článok ostane neklasifikovaný a skúsi sa pri ďalšom behu — výpadok API nikdy nič nevyradí;
 - pri rate limite (HTTP 429) alebo po 3 zlyhaniach za sebou (timeout 30 s na volanie) sa AI kontrola v danom behu zastaví, pipeline teda nečaká na nedostupné API;
 - bez `NVIDIA_API_KEY` je filter vypnutý a pipeline beží ako doteraz.
@@ -1102,6 +1104,7 @@ Après une extraction réussie, `extract_bulk.py` (et `refetch_article.py`) envo
 
 **Règles de sécurité :**
 - chaque article n'est classé qu'une seule fois (`ai_checked_at`) ; les articles dont la `relevance` a été fixée manuellement ne sont jamais modifiés ;
+- un article dont le texte n'a pas pu être téléchargé est jugé d'après son titre, son URL et son extrait (note `auto: sport (AI, bez textu) – …`), sauf si le titre ou l'extrait mentionne la Slovaquie ; si le texte est obtenu plus tard, c'est lui qui est jugé ;
 - en cas d'échec de l'API, l'article reste non classé et sera retenté au prochain passage — une panne de l'API n'exclut jamais rien ;
 - en cas de limite de débit (HTTP 429) ou après 3 échecs consécutifs (timeout de 30 s par appel), le contrôle IA s'arrête pour le passage en cours ;
 - sans `NVIDIA_API_KEY`, le filtre est désactivé et le pipeline fonctionne comme avant.
@@ -1173,6 +1176,10 @@ docker pull eavfeavf/dz-news:latest
 ---
 
 ## Changelog
+
+### 2026-12-26
+- **Šport medzi nestiahnutými článkami**: článok bez textu (403, 404, timeout) neprešiel žiadnym filtrom a ostal v Browse. AI ho teraz posúdi podľa titulku, URL a snippetu (`classify_without_text()`, 30 na beh; ručne `classify_existing.py --no-text`). Články so Slovenskom v titulku alebo snippete sa nemenia.
+- **HTTP 429** (priveľa požiadaviek) je prechodná chyba, stiahnutie sa zopakuje po 7 dňoch.
 
 ### 2026-12-25
 - **MCP: výber krajiny** — `list_articles(country=)` a `krajina` v zadaní prehľadu (`dz` predvolene, `tn`, `ne`, `mr`, `sn`, `all`); stačí napísať „prehľad Tunisko 14 dní“. Detail článku v API vracia `countries`.

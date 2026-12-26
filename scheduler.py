@@ -387,7 +387,7 @@ def fetch_todays_articles(run_ids: list[int], run_start: datetime) -> tuple[list
 
 
 def serpapi_errors(bundle_path=None) -> list[str]:
-    """Chyby SerpAPI z najnovšieho bundla (responses_raw.<dopyt>.error — Q1–Q3, Q4_<krajina>, Q5_<krajina>).
+    """Chyby SerpAPI z najnovšieho bundla (responses_raw.<dopyt>.error — Q1–Q3, Q2_AR, Q4_<krajina>, Q5_<krajina>).
 
     search_flow_news pri chybe SerpAPI nezlyhá (dopyt len vráti 0 výsledkov) — bez tejto kontroly
     sa výpadok neprejaví (10/2026: Google prestal podporovať site: v tbm=nws, Q1/Q2 mesiac prázdne).
@@ -399,6 +399,38 @@ def serpapi_errors(bundle_path=None) -> list[str]:
     except Exception as e:
         return [f"bundle sa nedá načítať ({path}): {e}"]
     return [f"{q.upper()}: {raw[q]['error']}" for q in sorted(raw) if (raw[q] or {}).get("error")]
+
+
+EXPECTED_LANGUAGES = ("fr", "ar")   # hľadajú sa každý deň, v 7-dňovom okne sú vždy aspoň nejaké články
+LANGUAGE_GAP_RUNS = 2               # upozorniť, až keď jazyk chýba v toľkých behoch po sebe
+
+
+def search_languages(bundle: dict) -> dict[str, int]:
+    """Počet nájdených článkov (bez opakovaní) podľa jazyka titulku, najčastejší prvý."""
+    from collections import Counter
+    by_link = {i.get("link"): i.get("language") for r in (bundle.get("responses_clean") or {}).values()
+               for i in (r or {}).get("news_results") or []}
+    return dict(Counter(by_link.values()).most_common())
+
+
+def language_report(runs_dir=None) -> tuple[str | None, list[str]]:
+    """(„arabčina 38, francúzština 41“ z posledného behu, jazyky chýbajúce v posledných behoch).
+
+    11–12/2026 vyhľadávanie mesiac nevracalo arabské články a z mailu to nebolo vidieť. Nikdy nezhodí notifikáciu.
+    """
+    import json
+    from text_filters import language_name
+    try:
+        files = sorted((runs_dir or paths.runs_dir).glob("run_*/news_bundle.json"))[-LANGUAGE_GAP_RUNS:]
+        counts = [search_languages(json.loads(f.read_text(encoding="utf-8"))) for f in files]
+    except Exception as e:
+        logger.warning("Jazyky vyhľadávania sa nepodarilo spočítať: %s", e)
+        return None, []
+    if not counts:
+        return None, []
+    line = ", ".join(f"{language_name(lang)} {n}" for lang, n in counts[-1].items()) or "nič sa nenašlo"
+    missing = [language_name(lang) for lang in EXPECTED_LANGUAGES if not any(c.get(lang) for c in counts)]
+    return line, missing if len(counts) == LANGUAGE_GAP_RUNS else []
 
 
 def service_problems() -> list[str]:
@@ -430,6 +462,7 @@ def send_notification(
     search_errors: list[str] | None = None,
     breakdown: tuple[dict[str, int], dict[str, int]] | None = None,
     service_errors: list[str] | None = None,
+    languages: tuple[str | None, list[str]] = (None, []),
 ) -> None:
     if not s.smtp_host or not s.notify_to:
         logger.info("SMTP nie je nakonfigurované — notifikácia preskočená.")
@@ -445,6 +478,8 @@ def send_notification(
         subject = f"⚠ chyba SerpAPI – {subject}"
     elif service_errors:
         subject = f"⚠ výpadok služby – {subject}"
+    elif languages[1]:
+        subject = f"⚠ chýba {', '.join(languages[1])} – {subject}"
 
     if failed_step:
         body = f"Pipeline zlyhala v kroku: {failed_step}\nSkontroluj logy v /app/logs/."
@@ -463,7 +498,12 @@ def send_notification(
         hidden = format_breakdown(reseen_bd)
         if hidden:
             lines.append(f"   ostatné: {hidden}")
+        if languages[0]:
+            lines.append(f"Vyhľadávanie podľa jazyka: {languages[0]}")
         lines.append(f"Čas: {datetime.now().strftime('%Y-%m-%d %H:%M')}")
+        if languages[1]:
+            lines += ["", f"!!! Vyhľadávanie v posledných {LANGUAGE_GAP_RUNS} behoch nenašlo žiadny článok v jazyku: "
+                          f"{', '.join(languages[1])}"]
         if search_errors:
             lines.append("")
             lines.append("!!! Vyhľadávanie SerpAPI vrátilo chybu — výsledky môžu chýbať:")
@@ -618,7 +658,7 @@ def run_pipeline() -> None:
             logger.error("SerpAPI: %s", e)
         breakdown = fetch_breakdown(run_ids, run_start) if run_ids else ({}, {})
         send_notification(inserted, updated, failed_step, articles, reseen, unverified, search_errors, breakdown,
-                          service_problems())
+                          service_problems(), language_report())
         logger.info("=== Pipeline hotová — nových: %s, aktualizovaných: %s ===", inserted, updated)
     else:
         send_notification(0, 0, failed_step, [], [], service_errors=service_problems())

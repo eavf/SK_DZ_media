@@ -149,10 +149,13 @@ TAMAZIGHT_SLOVAK_TERMS = ("Sluvak", "ⵙⵍⵓⴱⴰⴽ", "ⵙⵍⵓⴼⴰⴽ", 
 TAMAZIGHT_QUERY_TERMS = ("Sluvakya", "Tasluvakit", "ⵙⵍⵓⴱⴰⴽⵢⴰ", "ⴰⵙⵍⵓⴼⴰⴽⵉ")
 
 
+ARABIC_SLOVAK_TERMS = ("براتيسلاف",)      # Bratislava; Slovensko (سلوفاكيا, سلوفاكي) je v search_terms.json
+
+
 def slovak_context_terms(search_terms: Iterable[str] | None) -> list[str]:
-    """Výrazy na kontrolu slovenského kontextu: search_terms.json + tvary v tamazight."""
+    """Výrazy na kontrolu slovenského kontextu: search_terms.json + arabská Bratislava + tvary v tamazight."""
     terms = list(search_terms or [])
-    return [*terms, *TAMAZIGHT_SLOVAK_TERMS] if terms else []
+    return [*terms, *ARABIC_SLOVAK_TERMS, *TAMAZIGHT_SLOVAK_TERMS] if terms else []
 
 
 def slovak_excerpt(text: str | None, pattern: re.Pattern, width: int = 180) -> str | None:

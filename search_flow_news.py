@@ -3,6 +3,7 @@ import re
 import time
 from urllib.parse import urlparse
 
+import requests
 from serpapi import GoogleSearch
 from datetime import date, datetime, timedelta
 import argparse
@@ -11,7 +12,7 @@ from collections import Counter
 
 import logging
 from config.config import init_context, init_cli, require
-from text_filters import TAMAZIGHT, TAMAZIGHT_QUERY_TERMS, find_bad_word, is_tamazight
+from text_filters import TAMAZIGHT, TAMAZIGHT_QUERY_TERMS, find_bad_word, is_tamazight, slovak_context_terms
 from search_mfa_gov import scrape_mfa
 import countries
 
@@ -65,7 +66,7 @@ def slovakia_terms() -> str:
 
 def mentions_slovakia(item: dict) -> bool:
     text = f"{item.get('title','')} {item.get('snippet','')}".lower()
-    return any(term.lower() in text for term in SLOVAKIA_TERMS)
+    return any(term.lower() in text for term in slovak_context_terms(SLOVAKIA_TERMS))
 
 def algeria_terms() -> str:
     return "(" + " OR ".join(f'"{t}"' if " " in t else t for t in ALGERIA_TERMS) + ")"
@@ -108,6 +109,28 @@ def build_query(terms: list[str] | None = None) -> str:
         terms[Q2_MAIN_TERMS:Q2_MAIN_TERMS] = TAMAZIGHT_QUERY_TERMS
     return f"site:.dz ({' OR '.join(terms)}) {unwanted_url_filters()}"
 
+# Google News vracia len jazykové vydanie podľa hl: s hl=fr nenájde arabské články, ani keď je v dopyte arabský
+# výraz (od prechodu na google_news 15. 11. 2026 do 26. 12. 2026 ich takto chýbali desiatky). Preto Q2 aj s hl=ar.
+_ARABIC_TERM_RE = re.compile(r"[\u0600-\u06FF]")
+ARABIC_EXTRA_TERMS = ("السلوفاكي", "سلوفاكية", "براتيسلافا", "تاسلوفاكيت")     # posledný: tamazight v arabskom písme
+MAX_ARABIC_TERMS = 8
+ARABIC_NUM = 40         # po zoradení (Slovensko v titulku prvé); viac by zaplnilo denný limit extrakcie
+
+
+def build_query_arabic(terms: list[str] | None = None) -> str:
+    """Q2_AR: celý alžírsky web v arabskom vydaní; arabské výrazy zo search_terms.json + ďalšie tvary."""
+    arabic = [t for t in (SLOVAKIA_TERMS if terms is None else terms) if _ARABIC_TERM_RE.search(t)]
+    main = [t for t in arabic if "سلوفاك" in t]
+    names = [t for t in arabic if t not in main]
+    unique = list(dict.fromkeys([*main, *ARABIC_EXTRA_TERMS, *names]))
+    return f"site:.dz ({' OR '.join(unique[:MAX_ARABIC_TERMS])})"
+
+
+def slovak_first(results: dict) -> dict:
+    """Články so Slovenskom v titulku na začiatok — orezanie na limit potom vyradí tie ostatné."""
+    return {**results, "news_results": sorted(extract_news_items(results), key=lambda it: not mentions_slovakia(it))}
+
+
 def build_query_global() -> str:
     """Q3 fallback: globálne hľadanie článkov spomínajúcich oba štáty (bez site: obmedzenia)."""
     return f"{slovakia_terms()} {algeria_terms()}"
@@ -126,6 +149,8 @@ OTHER_COUNTRIES_NUM = 30     # max. výsledkov z dopytu — viac by zaplnilo den
 MAX_SLOVAK_TERMS = 4
 MAX_MEDIA = 4
 MAX_COUNTRY_TERMS = 3
+ARABIC_COUNTRIES = ("tn", "mr")     # striedajú francúzske a arabské vydanie Google News (bez dopytov navyše)
+OTHER_COUNTRIES_WHEN = "14d"        # to isté vydanie príde na rad každý 8. deň, 7-dňové okno by nechalo medzeru
 
 
 def other_countries() -> list:
@@ -155,11 +180,57 @@ def countries_of_day(day: date | None = None) -> tuple | None:
     return lst[n % len(lst)], lst[(n + len(lst) // 2) % len(lst)]
 
 
+def edition_of_day(code: str, hl: str, day: date | None = None) -> str:
+    """Jazyk vydania pre krajinu: pri ARABIC_COUNTRIES sa po každom kole krajín strieda hl a 'ar'."""
+    n_countries = len(other_countries()) or 1
+    turn = (day or date.today()).toordinal() // n_countries
+    return "ar" if code in ARABIC_COUNTRIES and turn % 2 else hl
+
+
+# ── mesačná kvóta SerpAPI ─────────────────────────────────────────────────────
+CORE_SEARCHES_PER_DAY = 4       # Q1, Q2, Q2_AR, Q3
+
+
+def quota_shortage(api_key: str, today: date | None = None) -> str | None:
+    """Text, ak by ostatné krajiny (Q4/Q5) minuli hľadania potrebné pre Alžírsko do obnovy kvóty; inak None.
+
+    Účet sa číta bez spotreby hľadania. Ak sa nedá zistiť, hľadá sa normálne.
+    """
+    try:
+        acc = requests.get("https://serpapi.com/account", params={"api_key": api_key}, timeout=15).json()
+        left, renewal = int(acc["total_searches_left"]), date.fromisoformat(acc["plan_renewal_date"])
+    except Exception as e:
+        logger.warning("Stav kvóty SerpAPI sa nepodarilo zistiť: %s", type(e).__name__)      # text môže obsahovať kľúč
+        return None
+    days = max((renewal - (today or date.today())).days - 1, 0)
+    if left >= days * CORE_SEARCHES_PER_DAY + 2:
+        return None
+    return f"preskočené, šetrí sa kvóta SerpAPI (ostáva {left} hľadaní na {days} dní)"
+
+
 def drop_skip_domains(results: dict) -> dict:
     """Vyradí športové weby (skip_domains) z výsledkov Q4/Q5."""
     skip = countries.skip_domains()
     kept = [it for it in extract_news_items(results) if domain_of(it.get("link", "")) not in skip]
     return {**results, "news_results": kept}
+
+
+def search_arabic(run_dir: Path, *, when: str, gl: str, api_key: str) -> dict:
+    """Dopyt Q2_AR → {query, raw, clean}. Chyba nezastaví beh, ostane v 'error' (denný e-mail)."""
+    query = build_query_arabic()
+    check_query_length(query, "q2_ar")
+    logger.info("[+ar] Q2_AR (arabské vydanie): %s", query)
+    try:
+        raw = serpapi_google_news_search(query=query, api_key=api_key, num=100, hl="ar", gl=gl, when=when)
+    except Exception as e:
+        logger.error("SerpAPI call failed for Q2_AR: %s", type(e).__name__)
+        raw = {"news_results": [], "error": f"volanie zlyhalo ({type(e).__name__})"}
+    clean = clean_news_results(slovak_first(raw), limit=ARABIC_NUM)
+    save_json(raw, run_dir / "news_q2_ar_raw.json")
+    save_json(clean, run_dir / "news_q2_ar_clean.json")
+    logger.info("Q2_AR: raw=%s, clean=%s, Slovensko v titulku=%s", len(extract_news_items(raw)),
+                len(extract_news_items(clean)), sum(mentions_slovakia(i) for i in extract_news_items(clean)))
+    return {"query": query, "raw": raw, "clean": clean}
 
 
 def search_other_countries(run_dir: Path, *, when: str, hl: str, api_key: str) -> dict[str, dict]:
@@ -169,13 +240,20 @@ def search_other_countries(run_dir: Path, *, when: str, hl: str, api_key: str) -
         return {}
     c4, c5 = pair
     plan = [(f"q4_{c4.code}", build_query_media(c4), c4.code), (f"q5_{c5.code}", build_query_country(c5), c5.code)]
+    shortage = quota_shortage(api_key)
+    if shortage:
+        logger.warning("[ostatné krajiny] %s", shortage)
+        empty = {"news_results": [], "error": shortage}
+        return {qid: {"query": query, "raw": empty, "clean": {"news_results": []}} for qid, query, _ in plan}
     out = {}
     for qid, query, gl in plan:
         time.sleep(1.0)
         check_query_length(query, qid)
-        logger.info("[ostatné krajiny] %s: %s", qid.upper(), query)
+        edition = edition_of_day(gl, hl)
+        window = OTHER_COUNTRIES_WHEN if gl in ARABIC_COUNTRIES and when == "7d" else when
+        logger.info("[ostatné krajiny] %s (hl=%s, %s): %s", qid.upper(), edition, window, query)
         try:
-            raw = serpapi_google_news_search(query=query, api_key=api_key, num=100, hl=hl, gl=gl, when=when)
+            raw = serpapi_google_news_search(query=query, api_key=api_key, num=100, hl=edition, gl=gl, when=window)
         except Exception as e:
             # text výnimky z requests môže obsahovať URL s kľúčom
             logger.error("SerpAPI call failed for %s: %s", qid.upper(), type(e).__name__)
@@ -784,6 +862,12 @@ def main() -> None:
         logger.exception("SerpAPI call failed for Q2")
         raise
 
+    # pri ručnom hľadaní s hl=ar už arabské vydanie prehľadal Q2 — dopyt navyše by len míňal kvótu
+    arabic = {}
+    if hl != "ar":
+        time.sleep(1.0)
+        arabic = {"q2_ar": search_arabic(run_dir, when=args.when, gl=gl, api_key=api_key)}
+
     q1_clean = clean_news_results(q1_raw, limit=num)
     q2_clean = clean_news_results(q2_raw, limit=num)
 
@@ -885,6 +969,8 @@ def main() -> None:
         save_json(mfa_response, run_dir / "news_mfa.json")
 
     others = {} if args.only_dz else search_other_countries(run_dir, when=args.when, hl=hl, api_key=api_key)
+
+    others = {**arabic, **others}
 
     window_start, window_end = compute_window(args.when)
 

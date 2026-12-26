@@ -81,7 +81,37 @@ class TestQueries:
         for d1, d2 in zip(days, days[1:]):
             assert {c.code for c in d1 + d2} == everyone
 
+    def test_editions_alternate(self):
+        # každý dopyt (Q4 aj Q5) pre Tunisko a Mauritániu sa strieda fr/ar; Niger a Senegal len fr
+        seen = {}
+        for i in range(16):
+            day = date(2027, 1, 1) + timedelta(days=i)
+            for q, c in zip(("q4", "q5"), sfn.countries_of_day(day)):
+                seen.setdefault((q, c.code), []).append(sfn.edition_of_day(c.code, "fr", day))
+        for (q, code), editions in seen.items():
+            if code in ("tn", "mr"):
+                assert sorted(editions) == ["ar", "ar", "fr", "fr"] and editions[0] != editions[1]
+            else:
+                assert set(editions) == {"fr"}
+
+    @pytest.mark.parametrize("left,renewal,skipped", [
+        (250, "2027-02-01", False), (120, "2027-02-01", True), (6, "2027-01-03", False), (5, "2027-01-03", True)])
+    def test_quota_shortage(self, monkeypatch, left, renewal, skipped):
+        acc = {"total_searches_left": left, "plan_renewal_date": renewal}
+        monkeypatch.setattr(sfn.requests, "get", lambda *a, **k: type("R", (), {"json": lambda self: acc})())
+        assert bool(sfn.quota_shortage("k", date(2027, 1, 1))) is skipped
+
+    def test_quota_unknown_does_not_block(self, monkeypatch):
+        monkeypatch.setattr(sfn.requests, "get", lambda *a, **k: 1 / 0)
+        assert sfn.quota_shortage("k") is None
+
+    def test_shortage_skips_searches(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(sfn, "quota_shortage", lambda key: "málo")
+        out = sfn.search_other_countries(tmp_path, when="7d", hl="fr", api_key="k")
+        assert len(out) == 2 and all(o["raw"]["error"] == "málo" for o in out.values())
+
     def _run(self, monkeypatch, tmp_path, search):
+        monkeypatch.setattr(sfn, "quota_shortage", lambda key: None)
         monkeypatch.setattr(sfn.time, "sleep", lambda s: None)
         monkeypatch.setattr(sfn, "serpapi_google_news_search", search)
         return sfn.search_other_countries(tmp_path, when="7d", hl="fr", api_key="tajny-kluc")

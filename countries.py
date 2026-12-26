@@ -35,7 +35,7 @@ CONFIG_PATH = Path(__file__).resolve().parent / "config" / "countries.json"
 NEAR_CHARS = 300            # „pri zmienke o Slovensku“ = ± toľko znakov
 COPY_WINDOW_DAYS = 60       # originál a prevzatý článok sa hľadajú medzi článkami nájdenými za N dní
 REDIRECT_DOMAINS = ("google.com", "news.google.com")
-_DZ_QUERIES = {"q1", "q2", "q3", "mfa", "single"}
+_DZ_QUERIES = {"q1", "q2", "q2_ar", "q3", "mfa", "single"}
 
 BASIS_LABELS = {
     "source": "krajina média", "copy": "prevzatý článok", "topic": "podľa obsahu", "query": "podľa dopytu",
@@ -138,7 +138,7 @@ def topic_countries(title: str | None, body: str | None) -> list[str]:
 
 
 def query_countries(query_ids) -> list[str]:
-    """Krajiny podľa dopytov, ktoré článok našli: Q1–Q3/MFA → dz, 'q4_tn' / 'q5_tn' → tn."""
+    """Krajiny podľa dopytov, ktoré článok našli: Q1–Q3/Q2_AR/MFA → dz, 'q4_tn' / 'q5_tn' → tn."""
     found = set()
     for q in query_ids:
         q = (q or "").lower()

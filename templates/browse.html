@@ -336,6 +336,8 @@
                 <span class="pill purple" title="{{ fe }}">aggregator</span>
               {% elif fe == "JS_RENDER_REQUIRED" %}
                 <span class="pill info" title="{{ fe }}">js-render</span>
+              {% elif fe == "ROBOT_CHECK" %}
+                <span class="pill orange" title="Web namiesto článku ukázal kontrolu robotov; stiahnutie sa zopakuje">kontrola robotov</span>
               {% elif fe == "EXTRACTION_EMPTY" %}
                 <span class="pill orange" title="{{ fe }}">empty</span>
               {% elif fe.startswith("HTTPError:") %}

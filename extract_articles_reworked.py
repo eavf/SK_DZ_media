@@ -205,6 +205,16 @@ def is_js_shell(html: str) -> bool:
     return False
 
 
+# Kontrola robotov so stavom 200 (12/2026: LiteSpeed reCAPTCHA na viacerých alžírskych weboch) — nie je to článok.
+# Zvyčajne prechodná, preto sa stiahnutie opakuje v ďalších behoch (extract_bulk.TRANSIENT_ERROR_SQL).
+_ROBOT_CHECK_MARKERS = ('id="lsrecaptcha-form"', "verifying that you are not a robot", "<title>just a moment...</title>")
+
+
+def is_robot_check(html: str | None) -> bool:
+    h = (html or "").lower()
+    return any(m in h for m in _ROBOT_CHECK_MARKERS)
+
+
 # (connect, read) v sekundách — niektoré alžírske weby generujú stránku pri prvom otvorení
 # aj desiatky sekúnd (potom ju majú v cache), preto dlhší read timeout
 FETCH_TIMEOUT: tuple[int, int] = (15, 60)
@@ -610,6 +620,10 @@ def extract_candidate(item: CandidateArticle) -> ExtractionResult:
                 return result
             # PDF nemá metadáta jazyka — určí sa z textu (inak by sa neskôr hádal z titulku)
             lang = detect_language(text_out)
+        elif is_robot_check(html):
+            log.warning("ROBOT_CHECK url=%s", final_url)
+            result.fetch_error = "ROBOT_CHECK"
+            return result
         else:
             text_out, published_real, lang = extract_text_and_metadata(html)
             if final_domain.removeprefix("www.") in UNRELIABLE_DATE_DOMAINS:

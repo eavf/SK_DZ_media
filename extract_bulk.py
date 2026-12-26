@@ -41,7 +41,7 @@ from sqlalchemy import text
 
 from extract_articles_reworked import CandidateArticle, choose_published, extract_candidate, find_bad_path_marker
 from config.config import get_db_engine, init_cli, init_context
-from text_filters import translation_source
+from text_filters import TAMAZIGHT, translation_source
 from translate import translate_ar_fr, translate_fields
 from classify_ai import ClassificationStopped, classify_and_mark, classify_pending
 from ai_relevance import ai_relevance_batch, assess_and_save, assess_pending
@@ -76,7 +76,7 @@ UNREADABLE_PDF_ERRORS = {
 # (staré PDF, spamové odkazy) sa inak skúšali donekonečna. Ručne (refetch) sa dajú zopakovať vždy.
 RETRY_MAX_AGE_DAYS = 30
 
-TRANSIENT_ERROR_SQL = ("((COALESCE(a.fetch_error IN ('TIMEOUT', 'NETWORK_UNREACHABLE'), 0)"
+TRANSIENT_ERROR_SQL = ("((COALESCE(a.fetch_error IN ('TIMEOUT', 'NETWORK_UNREACHABLE', 'ROBOT_CHECK'), 0)"
                        " OR COALESCE(a.http_status, 0) >= 500)"
                        f" AND a.first_seen_at >= NOW() - INTERVAL {RETRY_MAX_AGE_DAYS} DAY)")
 
@@ -124,7 +124,7 @@ def fetch_blocked(conn, limit: int) -> list[dict]:
           AND a.deleted_at IS NULL
           AND s.is_avoided = 0
           AND (a.http_status = 403 OR a.fetch_error LIKE 'HTTPError: 403%'
-               OR a.fetch_error IN ('TIMEOUT', 'NETWORK_UNREACHABLE'))
+               OR a.fetch_error IN ('TIMEOUT', 'NETWORK_UNREACHABLE', 'ROBOT_CHECK'))
           AND a.first_seen_at >= NOW() - INTERVAL :max_age DAY
         ORDER BY a.id DESC
         LIMIT :limit
@@ -497,6 +497,11 @@ def main() -> int:
             with engine.begin() as conn:
                 assign_many(conn, [article_id])
 
+        # Tamazight najprv preložiť: AI originálu nerozumie (článok o vládnej komisii označila za futbal, 12/2026)
+        is_tamazight = translation_source(row.get("language"), result.lang_detected) == TAMAZIGHT
+        if is_tamazight and status == "ok" and row.get("relevance") != 0:
+            translate_after_extraction(article_id, result, row)
+
         # AI klasifikácia pred prekladom — športové články neprekladáme
         if status == "ok" and not ai_stopped:
             try:
@@ -518,7 +523,7 @@ def main() -> int:
 
         # prekladajú sa len ponechané články — nie zmazané (bez SK kontextu, duplikát), komerčné,
         # neúspešné ani skôr označené ako irelevantné (relevance=0)
-        if status == "ok" and row.get("relevance") != 0 and not translation_stopped:
+        if status == "ok" and row.get("relevance") != 0 and not translation_stopped and not is_tamazight:
             if not translate_after_extraction(article_id, result, row):
                 translation_stopped = True
                 logger.warning("Kredit prekladača vyčerpaný (456) — ďalšie články v tomto behu sa neprekladajú.")
@@ -526,6 +531,9 @@ def main() -> int:
         logger.info("id=%s → %s", article_id, status)
         time.sleep(0.3)
 
+    # Tamazight bez prekladu ešte pred AI — tá číta preklad
+    if not args.dry_run:
+        logger.info("Dobehnutý preklad tamazight: %s", translate_pending_tamazight())
     # Dobehnutie AI klasifikácie pre články, kde predtým zlyhalo API
     if not args.dry_run and not ai_stopped:
         counts["ai_sport"] += classify_pending(limit=args.limit)["sport"]
@@ -545,8 +553,6 @@ def main() -> int:
 
     translated = translate_missing_titles(args.limit, args.dry_run)
     logger.info("Preložených nadpisov: %s", translated)
-    if not args.dry_run:
-        logger.info("Dobehnutý preklad tamazight: %s", translate_pending_tamazight())
     return 0
 
 

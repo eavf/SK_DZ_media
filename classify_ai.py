@@ -38,6 +38,7 @@ from sqlalchemy import text
 
 from ai_fallback import with_fallback
 from config.config import get_db_engine
+from text_filters import TAMAZIGHT
 
 logger = logging.getLogger("classify_ai")
 
@@ -184,7 +185,8 @@ def classify_and_mark(article_id: int, title: str | None, content: str | None) -
     """Klasifikuje jeden článok a uloží výsledok.
 
     Vracia 'sport' | 'other', alebo None ak sa neklasifikovalo (vypnuté, už klasifikované,
-    ručne označený ako relevantný, chyba API). ClassificationStopped prepúšťa volajúcemu.
+    ručne označený ako relevantný, tamazight bez prekladu, chyba API). ClassificationStopped prepúšťa volajúcemu.
+    Tamazight sa posudzuje podľa francúzskeho prekladu z DB — originálu model nerozumie.
     """
     if not is_enabled() or not content:
         return None
@@ -192,11 +194,16 @@ def classify_and_mark(article_id: int, title: str | None, content: str | None) -
     engine = get_db_engine()
     with engine.begin() as conn:
         row = conn.execute(text("""
-            SELECT relevance, ai_checked_at FROM articles WHERE id = :id
+            SELECT relevance, ai_checked_at, language, lang_detected, title_fr, content_text_fr
+            FROM articles WHERE id = :id
         """), {"id": article_id}).mappings().fetchone()
     # Klasifikujeme len raz a nikdy neprepisujeme ručné rozhodnutie
     if not row or row["ai_checked_at"] is not None or row["relevance"] is not None:
         return None
+    if TAMAZIGHT in (row.get("language"), row.get("lang_detected")):
+        title, content = row.get("title_fr") or title, row.get("content_text_fr")
+        if not content:
+            return None         # posúdi sa po preklade (classify_pending)
 
     try:
         is_sport, reason = _call_ai(title, content)
@@ -237,6 +244,7 @@ def classify_pending(limit: int = 50, apply: bool = True) -> dict:
               AND deleted_at IS NULL
               AND extraction_ok = 1
               AND content_text IS NOT NULL
+              AND (content_text_fr IS NOT NULL OR 'ber' NOT IN (COALESCE(lang_detected, ''), COALESCE(language, '')))
             ORDER BY id
             LIMIT :limit
         """), {"limit": limit}).mappings().fetchall()

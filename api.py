@@ -343,7 +343,8 @@ def fetch_page(article_id: int):
     """
     import requests
     import trafilatura
-    from extract_articles_reworked import extract_text_and_metadata, extract_text_from_pdf, resolve_and_fetch
+    from extract_articles_reworked import (extract_text_and_metadata, extract_text_from_pdf, is_robot_check,
+                                           resolve_and_fetch)
 
     with get_db_engine().connect() as conn:
         r = conn.execute(text("SELECT url, final_url FROM articles WHERE id = :id AND deleted_at IS NULL"),
@@ -363,6 +364,8 @@ def fetch_page(article_id: int):
 
     if "application/pdf" in (content_type or "").lower() or final_url.lower().endswith(".pdf"):
         body, method = extract_text_from_pdf(raw, url=final_url), "pdf"
+    elif is_robot_check(html):
+        return _error(502, f"Web namiesto článku ukázal kontrolu robotov ({url}) — skús ju otvoriť priamo")
     else:
         body, _, _ = extract_text_and_metadata(html)
         method = "article"

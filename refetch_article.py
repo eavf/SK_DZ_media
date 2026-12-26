@@ -18,7 +18,7 @@ from sqlalchemy import text
 # extract_articles_reworked konfiguruje root logging pri importe
 from extract_articles_reworked import CandidateArticle, choose_published, extract_candidate, search_date_from_text
 from config.config import get_db_engine, init_context
-from text_filters import translation_source
+from text_filters import TAMAZIGHT, translation_source
 from translate import translate_fields
 from classify_ai import classify_and_mark
 from ai_relevance import assess_and_save
@@ -146,6 +146,10 @@ def main() -> int:
             return 0
 
     if result.extraction_ok:
+        # Tamazight najprv preložiť — AI číta preklad, originálu nerozumie
+        is_tamazight = translation_source(row.get("language"), result.lang_detected) == TAMAZIGHT
+        if is_tamazight and row.get("relevance") != 0:
+            _translate_article(article_id, result, row)
         # AI klasifikácia (len ak článok ešte nebol klasifikovaný ani ručne označený)
         try:
             if classify_and_mark(article_id, row.get("title"), result.content_text) == "sport":
@@ -158,7 +162,7 @@ def main() -> int:
             assess_and_save(article_id)
         except Exception as e:
             logger.warning("AI relevancia preskočená pre id=%s: %s", article_id, e)
-        if row.get("relevance") != 0:
+        if row.get("relevance") != 0 and not is_tamazight:
             _translate_article(article_id, result, row)
         logger.info("OK: id=%s, chars=%s", article_id, result.extracted_chars)
         return 0

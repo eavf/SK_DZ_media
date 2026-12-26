@@ -226,8 +226,12 @@ def _assess_counted(row: dict) -> tuple[bool, int | None, str]:
 
 # ── DB ────────────────────────────────────────────────────────────────────────
 
+# Tamazight sa posudzuje podľa prekladu (originálu model nerozumie); bez neho je text NULL a článok počká
 _ARTICLE_SQL = """
-    SELECT a.id, a.title, a.snippet, a.content_text AS text, a.relevance, a.deleted_at,
+    SELECT a.id, a.snippet, a.relevance,
+           IF('ber' IN (COALESCE(a.lang_detected, ''), COALESCE(a.language, '')), a.content_text_fr, a.content_text) AS text,
+           IF('ber' IN (COALESCE(a.lang_detected, ''), COALESCE(a.language, '')), COALESCE(a.title_fr, a.title), a.title) AS title,
+           a.deleted_at,
            a.ai_relevance_at, s.domain
     FROM articles a JOIN sources s ON s.id = a.source_id
 """
@@ -294,7 +298,7 @@ def assess_pending(limit: int = 50, apply: bool = True) -> dict:
               AND s.is_avoided = 0 AND a.content_text IS NOT NULL AND a.content_text <> ''
             ORDER BY a.id DESC
         """)).mappings().fetchall()
-    rows = [r for r in rows if not is_skipped_domain(r["domain"])][:limit]
+    rows = [r for r in rows if r["text"] and not is_skipped_domain(r["domain"])][:limit]
     if not rows:
         return counts
 

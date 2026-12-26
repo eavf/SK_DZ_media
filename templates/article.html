@@ -375,13 +375,17 @@
   wrapCtxAnchors("content-fr", ctxDataFr, "ctx-anchor-fr");
 
   (function(){
-    const btn = document.getElementById("backBtn");
-    btn.addEventListener("click", function(e){
-      if(history.length > 1){
-        e.preventDefault();
-        history.back();
+    // Späť = stránka, z ktorej sa sem prišlo (browse s filtrami, stats, errors…). Nie history.back(): úpravy článku
+    // (editácia, podľa prehliadača aj uloženie) pridávajú záznamy do histórie. Príchod z článku alebo jeho editácie zapamätanú stránku nemení.
+    const KEY = "articleBackUrl";
+    try{
+      const ref = document.referrer ? new URL(document.referrer) : null;
+      if(ref && ref.origin === location.origin && !/^\/(article|login|logout|account)(\/|$)/.test(ref.pathname)){
+        sessionStorage.setItem(KEY, ref.pathname + ref.search);
       }
-    });
+      const back = sessionStorage.getItem(KEY);
+      if(back) document.getElementById("backBtn").href = back;
+    }catch(e){ /* bez sessionStorage ostáva odkaz na /browse */ }
   })();
 
   document.querySelectorAll(".ctx-line").forEach(line => {

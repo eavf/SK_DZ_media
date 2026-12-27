@@ -14,7 +14,6 @@ from flask import flash, redirect, render_template, request, send_file, url_for
 from config.config import get_settings
 from web.auth import admin_required
 from web.core import app, paths, settings
-from web.slovak_terms import _reload_search_terms
 
 # ---------------------------------------------------------------------------
 # Admin – Queries
@@ -37,8 +36,8 @@ def _write_queries(data: dict):
 
 def _compute_default_queries() -> dict:
     """Vráti dynamicky zostavené default query stringy (rovnaká logika ako search_flow_news)."""
-    sk = settings.search_terms.get("slovakia", [])
-    dz = settings.search_terms.get("algeria", [])
+    terms = get_settings().search_terms        # nie core.settings: tie sú zo štartu webu
+    sk, dz = terms.get("slovakia", []), terms.get("algeria", [])
     from search_flow_news import build_query, build_query_preferred
     sk_part = "(" + " OR ".join(sk) + ")" if sk else ""
     dz_part = "(" + " OR ".join(f'"{t}"' if " " in t else t for t in dz) + ")" if dz else ""
@@ -182,7 +181,6 @@ def search_terms_add():
     if term not in lst:
         lst.append(term)
         _write_search_terms(data)
-        _reload_search_terms()
         flash(f"Pridaný termín: {term}", "ok")
     else:
         flash("Termín už existuje.", "warn")
@@ -202,7 +200,6 @@ def search_terms_delete():
     if term in lst:
         lst.remove(term)
         _write_search_terms(data)
-        _reload_search_terms()
         flash(f"Odstránený termín: {term}", "ok")
     return redirect(url_for("search_terms_page"))
 

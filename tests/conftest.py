@@ -34,6 +34,7 @@ import config.config as _cfg  # noqa: E402 – must come after _TMP setup
 _fake_paths = MagicMock()
 _fake_paths.project_root = _TMP
 _fake_paths.config_dir = _TMP / "config"
+_fake_paths.search_terms_path = _TMP / "config" / "search_terms.json"      # neexistuje, výrazy sú nižšie
 _fake_paths.bundle_dir = _TMP / "bundle"
 _fake_paths.runs_dir = _TMP / "bundle" / "runs"
 _fake_paths.latest_dir = _TMP / "bundle" / "latest"

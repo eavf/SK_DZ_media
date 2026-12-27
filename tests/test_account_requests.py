@@ -198,3 +198,10 @@ def test_create_admin_script_asks_for_email(db, monkeypatch, capsys):
 def test_session_cookie_is_same_site(db):
     c = app_module.app.test_client()
     assert "SameSite=Lax" in c.post("/login", data={"username": "sef", "password": "sef-heslo"}).headers["Set-Cookie"]
+
+
+def test_password_guessing_is_limited_for_pending_requests(db, mails):
+    _send()
+    for name in ("jan.novak", "JAN.NOVAK", "Jan.Novak", "jan.novak", "jan.novak"):
+        assert "Nesprávne meno alebo heslo" in _login(name, "ine-heslo")[1]
+    assert "Priveľa neúspešných pokusov" in _login("jan.novak", "tajne-heslo")[1]

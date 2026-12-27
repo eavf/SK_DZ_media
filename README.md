@@ -221,6 +221,8 @@ The app uses session-based authentication; without logging in only the login pag
 
 Roles are hierarchical — each level includes everything below it.
 
+**Login attempts** are limited: after 5 wrong passwords in a row the username is locked for 15 minutes, even for the correct password. A browser that has already logged in to the account has its own counter, so a stranger guessing the password does not lock out the real user. A new password set by an admin on `/users` unlocks the account at once; deleting `bundle/login_attempts.json` unlocks everybody.
+
 **Initial setup** (run once on a new server):
 
 ```bash
@@ -607,6 +609,8 @@ Aplikácia používa session-based autentifikáciu; bez prihlásenia je dostupn�
 | `admin` | + Úprava záznamov článkov, správa zdrojov, dopytov, vyhľadávacích termínov a používateľov, údržba |
 
 Roly sú hierarchické — každá úroveň zahŕňa všetko z nižších úrovní.
+
+**Pokusy o prihlásenie** sú obmedzené: po 5 zlých heslách za sebou je meno na 15 minút zablokované, aj pre správne heslo. Prehliadač, z ktorého sa už niekto do účtu prihlásil, má vlastné počítadlo, takže cudzí človek hádaním hesla nezamkne skutočného používateľa. Nové heslo od admina na `/users` účet hneď odblokuje; zmazaním `bundle/login_attempts.json` sa odblokujú všetci.
 
 **Prvotné nastavenie** (spustiť raz na novom serveri):
 
@@ -997,6 +1001,8 @@ L'application utilise une authentification par session ; sans connexion, seule l
 
 Les rôles sont hiérarchiques — chaque niveau inclut tout ce qui est en dessous.
 
+**Les tentatives de connexion** sont limitées : après 5 mots de passe erronés de suite, le nom est bloqué pendant 15 minutes, même avec le bon mot de passe. Un navigateur déjà connecté une fois au compte a son propre compteur ; un inconnu qui devine le mot de passe ne bloque donc pas le véritable utilisateur. Un nouveau mot de passe défini par un admin sur `/users` débloque le compte aussitôt ; la suppression de `bundle/login_attempts.json` débloque tout le monde.
+
 **Configuration initiale** (à exécuter une fois sur un nouveau serveur) :
 
 ```bash
@@ -1176,6 +1182,9 @@ docker pull eavfeavf/dz-news:latest
 ---
 
 ## Changelog
+
+### 2026-12-27
+- **Ochrana prihlásenia**: po 5 zlých heslách za sebou je meno na 15 minút zablokované (`login_guard.py`). Prehliadač, z ktorého sa už niekto do účtu prihlásil, má vlastné počítadlo, takže ho cudzie pokusy nezablokujú. Nové heslo od admina účet hneď odblokuje.
 
 ### 2026-12-26
 - **Šport medzi nestiahnutými článkami**: článok bez textu (403, 404, timeout) neprešiel žiadnym filtrom a ostal v Browse. AI ho teraz posúdi podľa titulku, URL a snippetu (`classify_without_text()`, 30 na beh; ručne `classify_existing.py --no-text`). Články so Slovenskom v titulku alebo snippete sa nemenia.

@@ -27,6 +27,7 @@ from config.config import get_db_engine, require, init_context, get_settings
 import config.config as _config_mod
 import account_requests
 import countries
+import login_guard
 import mailer
 import subscriptions
 import task_status
@@ -2591,11 +2592,15 @@ def user_reset_password(user_id: int):
     engine = get_db_engine()
     with engine.begin() as conn:
         extra = ", must_change_password = 1" if password_columns_ready(conn) else ""
-        n = conn.execute(text(f"UPDATE users SET password_hash = :h{extra} WHERE id = :id"),
-                         {"h": generate_password_hash(new), "id": user_id}).rowcount
-    if not n:
+        row = conn.execute(text("SELECT username FROM users WHERE id = :id"), {"id": user_id}).fetchone()
+        if row:
+            conn.execute(text(f"UPDATE users SET password_hash = :h{extra} WHERE id = :id"),
+                         {"h": generate_password_hash(new), "id": user_id})
+    if not row:
         flash("Používateľ neexistuje.", "warn")
     else:
+        # s novým heslom sa dá prihlásiť hneď, aj keď bol účet po zlých pokusoch zablokovaný
+        login_guard.reset(*(login_guard.key(app.config["SECRET_KEY"], row[0], known) for known in (False, True)))
         logger.info("Password reset: id=%s by=%s", user_id, current_user.username)
         flash("Heslo nastavené." + (" Používateľ si ho pri prihlásení musí zmeniť." if extra else ""), "ok")
     return redirect(url_for("users_page"))
@@ -2694,17 +2699,37 @@ def login():
                 text(f"SELECT id, username, password_hash, role, {_must_change_sql(conn)} FROM users WHERE username = :u"),
                 {"u": username},
             ).fetchone()
+        can_register = _account_requests_ready()
+        secret = app.config["SECRET_KEY"]
+        name = row[1] if row else username      # meno z DB, nie napísané: „Admin“ a „admin“ majú spoločné pokusy
+        known = login_guard.is_known_device(secret, request.cookies.get(login_guard.COOKIE), name)
+        guard = login_guard.key(secret, name, known)
+        wait = login_guard.attempt(guard)
+        if wait:
+            flash(login_guard.wait_text(wait), "error")
+            return render_template("login.html", can_register=can_register), 429
         if row and check_password_hash(row[2], password):
+            login_guard.reset(guard)
             user = User(row[0], row[1], row[3], row[4])
             login_user(user)
-            return redirect(safe_next(request.args.get("next")) or url_for("dashboard"))
-        if not row and _account_requests_ready():
+            resp = redirect(safe_next(request.args.get("next")) or url_for("dashboard"))
+            resp.set_cookie(login_guard.COOKIE, login_guard.device_cookie(secret, name), max_age=login_guard.COOKIE_MAX_AGE,
+                            secure=request.is_secure, httponly=True, samesite="Lax")
+            return resp
+        # len povolené znaky: databáza berie napr. „ß“ ako „s“ a obmenou mena by pribudli ďalšie pokusy
+        if not row and can_register and account_requests.USERNAME_RE.fullmatch(username):
             with engine.connect() as conn:
                 pending = account_requests.pending_hash(conn, username)
             if pending and check_password_hash(pending, password):
+                login_guard.reset(guard)
                 flash("Tvoja žiadosť o účet ešte čaká na schválenie.", "warn")
                 return render_template("login.html", can_register=True)
         flash("Nesprávne meno alebo heslo.", "error")
+        if login_guard.is_locked(guard):
+            # neznáme meno sa do logu nepíše, môže to byť omylom napísané heslo
+            logger.warning("Prihlásenie zablokované na %s min: %s%s", login_guard.LOCK_SECONDS // 60,
+                           name if row else "neexistujúce meno", " (známe zariadenie)" if known else "")
+            flash(login_guard.wait_text(login_guard.LOCK_SECONDS), "error")
     return render_template("login.html", can_register=_account_requests_ready())
 
 

@@ -87,7 +87,13 @@ def _no_ai_fallback(monkeypatch):
     (_TMP / "bundle" / "ai_usage.json").unlink(missing_ok=True)      # denné počítadlo
 
 
-# ── 5. Odkazy v e-maile nezávisia od PUBLIC_URL v .env ──
+# ── 5. Pokusy o prihlásenie sa medzi testami nesčítavajú ──
+@pytest.fixture(autouse=True)
+def _no_login_attempts():
+    (_TMP / "bundle" / "login_attempts.json").unlink(missing_ok=True)
+
+
+# ── 6. Odkazy v e-maile nezávisia od PUBLIC_URL v .env ──
 @pytest.fixture(autouse=True)
 def _no_public_url(monkeypatch):
     monkeypatch.setenv("PUBLIC_URL", "")

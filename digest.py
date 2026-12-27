@@ -30,7 +30,8 @@ class Digest:
     new: list[dict]
     reseen: list[dict] = field(default_factory=list)
     unverified: list[dict] = field(default_factory=list)
-    alerts: list[tuple[str, list[str]]] = field(default_factory=list)     # (veta, podrobnosti) — len pre správcu
+    # (veta, podrobnosti) — len pre správcu; podrobnosť je text alebo (text, odkaz)
+    alerts: list[tuple[str, list[str | tuple[str, str | None]]]] = field(default_factory=list)
     tech: list[tuple[str, str]] = field(default_factory=list)             # (názov, hodnota) — len pre správcu
     subscriber: bool = False
     day: date = field(default_factory=date.today)
@@ -137,7 +138,7 @@ def render_text(d: Digest) -> str:
     if d.alerts:
         out += ["", "UPOZORNENIA"]
         for sentence, details in d.alerts:
-            out += [f"! {sentence}", *(f"    {x}" for x in details)]
+            out += [f"! {sentence}", *(f"    {x if isinstance(x, str) else ' '.join(filter(None, x))}" for x in details)]
     for heading, note, articles, detailed in _sections(d):
         out += ["", "", f"{heading.upper()} ({len(articles)})", *([note] if note else [])]
         i = 0
@@ -221,7 +222,8 @@ def render_html(d: Digest) -> str:
              f'<strong>{escape(_summary(d))}</strong>{empty}</td></tr>')
     if d.alerts:
         items = "".join(f'<div style="padding-top:4px;"><strong>{escape(sentence)}</strong>'
-                        + "".join(f"<br>{escape(x)}" for x in details) + "</div>" for sentence, details in d.alerts)
+                        + "".join("<br>" + (escape(x) if isinstance(x, str) else _link(x[1], x[0], f"color:{_INK};"))
+                                  for x in details) + "</div>" for sentence, details in d.alerts)
         body += (f'<tr><td style="padding:16px 28px 0;"><div style="background:#fff6e5;border-left:4px solid #d98e04;padding:8px 14px 12px;'
                  f'color:{_INK};font-size:13px;line-height:19px;">{items}</div></td></tr>')
     body += "".join(_html_section(*x, base) for x in _sections(d))

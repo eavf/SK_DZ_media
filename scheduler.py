@@ -457,6 +457,16 @@ def service_problems() -> list[str]:
         return []
 
 
+def data_alerts() -> list[tuple[str, list]]:
+    """Podozrivé dátumy a neposúdené články (data_checks.py) do upozornení v e-maile. Nikdy nezhodí notifikáciu."""
+    try:
+        import data_checks
+        return data_checks.alerts()
+    except Exception as e:
+        logger.warning("Kontrola údajov zlyhala: %s", e)
+        return []
+
+
 def _tech_summary(inserted, updated, articles, reseen, breakdown, languages, official_sites) -> list[tuple[str, str]]:
     """Riadky „Technický súhrn“ na konci úplného e-mailu: prečo v ňom nie sú všetky nájdené články."""
     new_bd, reseen_bd = breakdown or ({}, {})
@@ -489,6 +499,7 @@ def send_notification(
     languages: tuple[str | None, list[str]] = (None, []),
     flooding: list[str] | None = None,
     official_sites: tuple[str | None, list[str]] = (None, []),
+    data_problems: list[tuple[str, list]] | None = None,
 ) -> None:
     if not s.smtp_host or not s.notify_to:
         logger.info("SMTP nie je nakonfigurované — notifikácia preskočená.")
@@ -504,6 +515,7 @@ def send_notification(
         alerts.append(("Jeden web zaplavil výsledky vyhľadávania a môže vytláčať ostatné (zvážte vylúčenie z dopytu):", flooding))
     if service_errors:
         alerts.append(("Externé služby – problém:", service_errors))
+    alerts.extend(data_problems or [])
 
     msg = EmailMessage()
     msg["From"] = s.smtp_user
@@ -673,7 +685,8 @@ def run_pipeline() -> None:
             logger.error("SerpAPI: %s", e)
         breakdown = fetch_breakdown(run_ids, run_start) if run_ids else ({}, {})
         send_notification(inserted, updated, failed_step, articles, reseen, unverified, search_errors, breakdown,
-                          service_problems(), language_report(), flooding_sites(), official_sites_report())
+                          service_problems(), language_report(), flooding_sites(), official_sites_report(),
+                          data_alerts())
         send_subscribers(articles, reseen, unverified)
         logger.info("=== Pipeline hotová — nových: %s, aktualizovaných: %s ===", inserted, updated)
     else:

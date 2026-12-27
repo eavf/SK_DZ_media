@@ -278,6 +278,8 @@ HTML extraction (trafilatura via extract_bulk.py / refetch_article.py)
 
 **Page date vs. search date** (`choose_published()`): the page date wins when it is older than the search date (Google often finds articles later); a newer one is usually "last modified", so the search date is kept. Without a page date the search date stays. The page date is read only from metadata, never guessed from arbitrary text. aps.dz has its own rule (its pages also carry menu dates such as 2024-03-04) and for elmoudjahid.dz the page date is ignored. `python fix_html_dates.py [--domain aps.dz] [--apply]` repairs older articles that got a template date (dry-run by default, prints old → new).
 
+**Data check** (`data_checks.py`): the daily e-mail to `NOTIFY_TO` lists articles found in the last 7 days whose page date is more than 30 days older than the search date (usually a date from the site template) and articles judged neither by a person nor by AI. `python data_checks.py --days 90` prints them for a longer period; nothing is changed.
+
 ### PDF extraction
 
 When a search result links directly to a PDF (detected by `Content-Type: application/pdf` or a `.pdf` URL), the extractor uses **pymupdf** instead of trafilatura.
@@ -666,6 +668,8 @@ HTML extrakcia (trafilatura cez extract_bulk.py / refetch_article.py)
 **Údržba:** `fix_serp_dates.py` resetuje prípadné `published_at_real` hodnoty, ktoré boli nastavené z relatívnych dátumov SerpAPI (detekuje ich podľa vzoru v `published_at_text`).
 
 **Dátum zo stránky a z vyhľadávania** (`choose_published()`): dátum zo stránky platí, ak je starší než dátum z vyhľadávania (Google článok často nájde neskôr); novší býva „naposledy upravené“, vtedy platí vyhľadávanie. Ak stránka dátum nemá, ostáva dátum z vyhľadávania. Dátum sa číta len z metadát, neháda sa z ľubovoľného textu. aps.dz má vlastné pravidlo (stránka obsahuje aj dátumy menu, napr. 4. 3. 2024) a pri elmoudjahid.dz sa dátum zo stránky ignoruje. `python fix_html_dates.py [--domain aps.dz] [--apply]` opraví staršie články s dátumom zo šablóny (predvolene dry-run, vypíše starý → nový dátum).
+
+**Kontrola údajov** (`data_checks.py`): denný e-mail pre `NOTIFY_TO` upozorní na články nájdené za posledných 7 dní, ktorých dátum zo stránky je o vyše 30 dní starší než dátum z vyhľadávania (býva to dátum zo šablóny webu), a na články, ktoré neposúdil človek ani AI. `python data_checks.py --days 90` ich vypíše za dlhšie obdobie, nič nemení.
 
 ### Extrakcia PDF
 
@@ -1058,6 +1062,8 @@ Extraction HTML (trafilatura via extract_bulk.py / refetch_article.py)
 
 **Date de la page et date de recherche** (`choose_published()`) : la date de la page l'emporte si elle est antérieure à celle de la recherche (Google trouve souvent les articles plus tard) ; une date postérieure est en général celle de la dernière modification, on garde alors celle de la recherche. Sans date dans la page, la date de recherche est conservée. La date est lue uniquement dans les métadonnées, jamais devinée dans le texte. aps.dz a sa propre règle (la page contient aussi des dates de menu, p. ex. 2024-03-04) et la date de page d'elmoudjahid.dz est ignorée. `python fix_html_dates.py [--domain aps.dz] [--apply]` corrige les anciens articles datés par le modèle du site (dry-run par défaut, affiche ancienne → nouvelle date).
 
+**Contrôle des données** (`data_checks.py`) : l'e-mail quotidien envoyé à `NOTIFY_TO` signale les articles trouvés au cours des 7 derniers jours dont la date de page précède de plus de 30 jours celle de la recherche (il s'agit souvent d'une date du modèle du site), ainsi que les articles que ni une personne ni l'IA n'a évalués. `python data_checks.py --days 90` les affiche pour une période plus longue, sans rien modifier.
+
 ### Extraction PDF
 
 Lorsqu'un résultat de recherche pointe directement vers un PDF (détecté par `Content-Type: application/pdf` ou l'extension `.pdf`), l'extracteur utilise **pymupdf** à la place de trafilatura.
@@ -1186,6 +1192,7 @@ docker pull eavfeavf/dz-news:latest
 ### 2026-12-27
 - **Ochrana prihlásenia**: po 5 zlých heslách za sebou je meno na 15 minút zablokované (`login_guard.py`). Prehliadač, z ktorého sa už niekto do účtu prihlásil, má vlastné počítadlo, takže ho cudzie pokusy nezablokujú. Nové heslo od admina účet hneď odblokuje.
 - **Hromadné hodnotenie v Browse**: po označení článkov sa dole ukáže lišta relevantné / irelevantné / bez hodnotenia (`/bulk/label`), políčko v hlavičke zoznamu označí všetky. S filtrom „AI návrh“ sa tak dajú rýchlo prejsť staršie neoznačené články.
+- **Kontrola údajov v dennom e-maile** (`data_checks.py`): upozorní na články s podozrivým dátumom (stránka o vyše 30 dní staršia než vyhľadávanie) a na články, ktoré neposúdil človek ani AI. Chyby ako pri sarih.dz alebo casbahtribune.dz sa tak ukážu hneď.
 
 ### 2026-12-26
 - **Šport medzi nestiahnutými článkami**: článok bez textu (403, 404, timeout) neprešiel žiadnym filtrom a ostal v Browse. AI ho teraz posúdi podľa titulku, URL a snippetu (`classify_without_text()`, 30 na beh; ručne `classify_existing.py --no-text`). Články so Slovenskom v titulku alebo snippete sa nemenia.

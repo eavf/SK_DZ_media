@@ -8,6 +8,7 @@ import pytest
 
 import countries
 import search_flow_news as sfn
+from web import filters
 
 SK = "Le ministre slovaque a visité "
 
@@ -148,21 +149,21 @@ class TestSwitcher:
         import app as app_module
         monkeypatch.setitem(app_module.app.config, "SECRET_KEY", "test-secret")
         with app_module.app.test_request_context("/browse?c=tn"):
-            assert app_module.selected_country() == "tn"
-            assert app_module.session["country"] == "tn"
+            assert filters.selected_country() == "tn"
+            assert filters.session["country"] == "tn"
         return app_module
 
     def test_export_does_not_change_selection(self, client):
         with client.app.test_request_context("/export/csv?c=all"):
-            client.session["country"] = "tn"
-            assert client.selected_country() == "all"
-            assert client.session["country"] == "tn"
+            filters.session["country"] = "tn"
+            assert filters.selected_country() == "all"
+            assert filters.session["country"] == "tn"
 
     def test_invalid_falls_back_to_default(self, client):
         with client.app.test_request_context("/browse?c=xx"):
-            assert client.selected_country() == "dz"
+            assert filters.selected_country() == "dz"
 
     def test_filter_empty_without_migration(self, client, monkeypatch):
         monkeypatch.setattr(countries, "_columns_ready", False)
         with client.app.test_request_context("/browse?c=tn"):
-            assert client.country_filter(MagicMock()) == ("", {})
+            assert filters.country_filter(MagicMock()) == ("", {})

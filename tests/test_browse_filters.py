@@ -1,5 +1,5 @@
 """
-Tests for browse filters (app.py, browse.html): štítky aktívnych filtrov hore a prenos filtra AI návrh do odkazov.
+Tests for browse filters (web/filters.py, browse.html): štítky aktívnych filtrov hore a prenos filtra AI návrh do odkazov.
 DB je falošná — zoznam je prázdny, zachytáva sa len SQL.
 """
 from __future__ import annotations
@@ -11,6 +11,7 @@ import pytest
 
 import ai_relevance
 import app as app_module
+from web import auth, core, export, filters
 import countries
 
 
@@ -29,8 +30,8 @@ def env(monkeypatch):
     conn.execute.side_effect = execute
     engine = MagicMock()
     engine.begin.return_value.__enter__.return_value = conn
-    monkeypatch.setattr(app_module, "get_db_engine", lambda: engine)
-    monkeypatch.setattr(app_module.login_manager, "_user_callback", lambda uid: app_module.User(1, "t", "power"))
+    monkeypatch.setattr(core, "get_db_engine", lambda: engine)
+    monkeypatch.setattr(auth.login_manager, "_user_callback", lambda uid: auth.User(1, "t", "power"))
     client = app_module.app.test_client()
     with client.session_transaction() as s:
         s["_user_id"], s["_fresh"] = "1", True
@@ -46,7 +47,7 @@ def test_ai_filter_has_pill(env, value, label):
     client, sqls = env
     html = client.get(f"/browse?ai={value}").get_data(as_text=True)
     assert f">{label}</span>" in topbar(html)
-    assert any(app_module.AI_RELEVANCE_FILTERS[value] in s for s in sqls)
+    assert any(filters.AI_RELEVANCE_FILTERS[value] in s for s in sqls)
 
 
 @pytest.mark.parametrize("query", ["", "?ai=", "?ai=xx"])
@@ -72,16 +73,16 @@ def test_run_and_state_kept_in_export_links(env):
 @pytest.mark.parametrize("query,expected", [
     ("ai=1", "a.ai_relevance = 1"),
     ("run=run_X", "r.bundle_filename = :run_bf"),
-    ("run=run_X&rstate=extracted", app_module.RUN_STATES["extracted"]),
-    ("state=failed", app_module._extract_state_sql("failed")),
-    ("pub_from=2026-12-14", f"{app_module.PUB_DATE_SQL} >= :pub_from"),
-    ("pub_to=2026-12-14", f"{app_module.PUB_DATE_SQL} <= :pub_to"),
-    ("lang=ber", f"{app_module.LANG_SQL} = :lang"),
-    ("lang=other", f"{app_module.LANG_SQL} NOT IN ('ar', 'fr', 'en', 'ber')"),
+    ("run=run_X&rstate=extracted", filters.RUN_STATES["extracted"]),
+    ("state=failed", filters._extract_state_sql("failed")),
+    ("pub_from=2026-12-14", f"{filters.PUB_DATE_SQL} >= :pub_from"),
+    ("pub_to=2026-12-14", f"{filters.PUB_DATE_SQL} <= :pub_to"),
+    ("lang=ber", f"{filters.LANG_SQL} = :lang"),
+    ("lang=other", f"{filters.LANG_SQL} NOT IN ('ar', 'fr', 'en', 'ber')"),
 ])
 def test_export_uses_list_filters(env, func, query, expected):
     _, sqls = env
-    view = getattr(app_module, func)
+    view = getattr(export, func)
     while hasattr(view, "__wrapped__"):
         view = view.__wrapped__
     with app_module.app.test_request_context(f"/export?{query}"):

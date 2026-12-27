@@ -1,11 +1,11 @@
 """
-Tests for build_sk_timeline (app.py): graf na /stats má stĺpec za každý deň/týždeň obdobia.
+Tests for build_sk_timeline (web/stats.py): graf na /stats má stĺpec za každý deň/týždeň obdobia.
 """
 from __future__ import annotations
 
 from datetime import date
 
-from app import build_sk_timeline
+from web.stats import build_sk_timeline
 
 
 def row(day, sk, rel=0, new=0):

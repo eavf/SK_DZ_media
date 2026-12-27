@@ -1,7 +1,7 @@
 """Odber denného prehľadu článkov (subscriptions.py, Môj účet, scheduler.send_subscribers)."""
 import pytest
 
-import app as app_module
+from web import core
 import mailer
 import scheduler
 import subscriptions
@@ -14,7 +14,7 @@ ART = {"title": "Titulok", "snippet": "Úryvok", "url": "https://x.dz/1", "lang"
 def sent(monkeypatch, db):  # noqa: F811
     out = []
     monkeypatch.setattr(mailer, "send", lambda to, subject, body, html: out.append((to, subject, body, html)) or True)
-    monkeypatch.setattr(scheduler, "get_db_engine", app_module.get_db_engine)
+    monkeypatch.setattr(scheduler, "get_db_engine", core.get_db_engine)
     monkeypatch.setattr(scheduler.s, "notify_to", "Sef <sef@example.org>", raising=False)
     return out
 

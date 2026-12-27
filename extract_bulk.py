@@ -64,7 +64,7 @@ def _to_mysql_dt(iso: str | None) -> str | None:
 
 
 RETRY_AFTER_DAYS = 7  # prechodné chyby (timeout, sieť, 5xx) sa skúsia znova najskôr po N dňoch
-# Prechodná chyba = zopakuje sa automaticky (aj 429 = priveľa požiadaviek); ostatné chyby sú trvalé (len ručne). Používa aj úvodná stránka app.py.
+# Prechodná chyba = zopakuje sa automaticky (aj 429 = priveľa požiadaviek); ostatné chyby sú trvalé (len ručne). Používa aj úvodná stránka (web/filters.py).
 # (COALESCE: chýbajúca chyba / status nesmie dať NULL, inak by článok vypadol z oboch skupín)
 # PDF bez čitateľného textu: sken bez textovej vrstvy alebo staré arabské fonty (QuarkXPress AXt).
 # OCR sa neoplatí (test 11/2026: univerzitné plagáty, noviny bez zmienky o Slovensku) → automaticky vyradiť.

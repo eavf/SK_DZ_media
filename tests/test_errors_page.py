@@ -1,9 +1,10 @@
-"""Stránka Errors (app.py): dátum článku a zrozumiteľná chyba namiesto celej adresy."""
+"""Stránka Errors (web/stats.py): dátum článku a zrozumiteľná chyba namiesto celej adresy."""
 from unittest.mock import MagicMock
 
 import pytest
 
 import app as app_module
+from web import auth, core, stats
 
 LONG = "HTTPError: 429 Client Error: Too Many Requests for url: https://elmaouid.dz/%D9%85"
 
@@ -14,8 +15,8 @@ LONG = "HTTPError: 429 Client Error: Too Many Requests for url: https://elmaouid
     ("ValueError: x", "ValueError", ""), (None, "", ""),
 ])
 def test_label_and_hint(error, label, hint):
-    assert app_module.error_label(error) == label
-    assert hint in app_module.error_hint(error) and bool(app_module.error_hint(error)) == bool(hint)
+    assert stats.error_label(error) == label
+    assert hint in stats.error_hint(error) and bool(stats.error_hint(error)) == bool(hint)
 
 
 def test_page(monkeypatch):
@@ -30,8 +31,8 @@ def test_page(monkeypatch):
     engine = MagicMock()
     engine.begin.return_value.__enter__.return_value.execute.side_effect = execute
     monkeypatch.setitem(app_module.app.config, "SECRET_KEY", "test-secret")
-    monkeypatch.setattr(app_module, "get_db_engine", lambda: engine)
-    monkeypatch.setattr(app_module.login_manager, "_user_callback", lambda uid: app_module.User(1, "t", "power"))
+    monkeypatch.setattr(core, "get_db_engine", lambda: engine)
+    monkeypatch.setattr(auth.login_manager, "_user_callback", lambda uid: auth.User(1, "t", "power"))
     client = app_module.app.test_client()
     with client.session_transaction() as s:
         s["_user_id"], s["_fresh"] = "1", True

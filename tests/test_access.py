@@ -1,9 +1,10 @@
-"""Prístup podľa roly (app.py): bez prihlásenia len prihlasovacia stránka, spracovanie od roly power."""
+"""Prístup podľa roly (web/auth.py): bez prihlásenia len prihlasovacia stránka, spracovanie od roly power."""
 from unittest.mock import MagicMock
 
 import pytest
 
 import app as app_module
+from web import auth, core
 
 RANK = {"user": 1, "power": 2, "admin": 3}
 POWER = {"search_page", "search_run", "search_mfa_run", "process_page", "process_ingest_latest", "process_extract_bulk",
@@ -14,8 +15,8 @@ POWER = {"search_page", "search_run", "search_mfa_run", "process_page", "process
 
 def _client(monkeypatch, role=None):
     monkeypatch.setitem(app_module.app.config, "SECRET_KEY", "test-secret")
-    monkeypatch.setattr(app_module, "get_db_engine", lambda: MagicMock())
-    monkeypatch.setattr(app_module.login_manager, "_user_callback", lambda uid: app_module.User(1, "t", role))
+    monkeypatch.setattr(core, "get_db_engine", lambda: MagicMock())
+    monkeypatch.setattr(auth.login_manager, "_user_callback", lambda uid: auth.User(1, "t", role))
     client = app_module.app.test_client()
     if role:
         with client.session_transaction() as s:
@@ -71,7 +72,7 @@ def test_user_cannot_run_pipeline_or_label(monkeypatch):
     ("//zly.example/", False), ("/\\zly.example", False), ("/\t/zly.example", False), ("javascript:alert(1)", False),
 ])
 def test_safe_next(target, ok):
-    assert app_module.safe_next(target) == (target if ok else None)
+    assert auth.safe_next(target) == (target if ok else None)
 
 
 @pytest.mark.parametrize("role", ["user", "power", "admin"])

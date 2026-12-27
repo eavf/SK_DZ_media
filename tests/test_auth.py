@@ -1,5 +1,5 @@
 """
-Tests for password change (app.py): vlastná zmena hesla, vynútenie adminom, horné menu.
+Tests for password change (web/account.py, web/users.py): vlastná zmena hesla, vynútenie adminom, horné menu.
 DB je falošná — malý slovník používateľov, SQL sa rozpoznáva podľa začiatku príkazu.
 """
 from __future__ import annotations
@@ -11,6 +11,7 @@ import pytest
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import app as app_module
+from web import account, auth, core
 
 
 class FakeDB:
@@ -77,10 +78,10 @@ def db(monkeypatch):
     engine = MagicMock()
     engine.connect.return_value.__enter__.return_value = conn
     engine.begin.return_value.__enter__.return_value = conn
-    monkeypatch.setattr(app_module, "get_db_engine", lambda: engine)
-    monkeypatch.setattr(app_module, "_password_columns_ready", False)
-    monkeypatch.setattr(app_module.account_requests, "_ready", False)
-    monkeypatch.setattr(app_module.subscriptions, "_ready", False)
+    monkeypatch.setattr(core, "get_db_engine", lambda: engine)
+    monkeypatch.setattr(auth, "_password_columns_ready", False)
+    monkeypatch.setattr(account.account_requests, "_ready", False)
+    monkeypatch.setattr(account.subscriptions, "_ready", False)
     monkeypatch.setitem(app_module.app.config, "SECRET_KEY", "test-secret")
     monkeypatch.setitem(app_module.app.config, "TESTING", True)
     return fake

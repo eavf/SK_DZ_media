@@ -6,6 +6,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.pool import StaticPool
 
 import app as app_module
+from web import auth, core
 
 
 @pytest.fixture
@@ -16,8 +17,8 @@ def env(monkeypatch):
         c.execute(text("""INSERT INTO articles VALUES (1, NULL, NULL, NULL), (2, 0, 'auto: komerčné (promo)', NULL),
                           (3, NULL, 'moja poznámka', NULL), (4, NULL, 'auto: duplikát #1', '2026-12-01'), (5, NULL, NULL, NULL)"""))
     monkeypatch.setitem(app_module.app.config, "SECRET_KEY", "test-secret")
-    monkeypatch.setattr(app_module, "get_db_engine", lambda: engine)
-    monkeypatch.setattr(app_module.login_manager, "_user_callback", lambda uid: app_module.User(1, "t", "power"))
+    monkeypatch.setattr(core, "get_db_engine", lambda: engine)
+    monkeypatch.setattr(auth.login_manager, "_user_callback", lambda uid: auth.User(1, "t", "power"))
     client = app_module.app.test_client()
     with client.session_transaction() as s:
         s["_user_id"], s["_fresh"] = "1", True

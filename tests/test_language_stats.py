@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from app import build_error_stats, build_language_stats
+from web.stats import build_error_stats, build_language_stats
 from text_filters import text_language
 
 FR = "Le secrétaire d'Etat a coprésidé mardi à Bratislava les travaux de la première session de la Commission mixte. " * 2

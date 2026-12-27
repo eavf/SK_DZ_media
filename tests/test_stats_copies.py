@@ -1,5 +1,5 @@
-"""Štatistiky: vyradené články podľa dôvodu a počet kópií medzi článkami grafu (app.py)."""
-from app import build_copy_stats, build_removed_stats
+"""Štatistiky: vyradené články podľa dôvodu a počet kópií medzi článkami grafu (web/stats.py)."""
+from web.stats import build_copy_stats, build_removed_stats
 
 ARTICLE = " ".join(f"slovo{i}" for i in range(300))
 OTHER = " ".join(f"iné{i}" for i in range(300))

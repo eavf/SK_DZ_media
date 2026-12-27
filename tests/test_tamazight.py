@@ -149,10 +149,10 @@ SK_TEXTS = ["Tasluvakit n Unmireg", "aneɣlaf asluvaki", "ɣer Sluvakya", "ⵖ�
 
 @pytest.mark.parametrize("text", SK_TEXTS)
 def test_slovak_context_recognised_everywhere(text):
-    import app
     from ai_relevance import SLOVAK_RE
     from scheduler import _mentions_slovakia
-    assert _mentions_slovakia(text) and app.TERM_RE.search(text) and SLOVAK_RE.search(text)
+    from web import slovak_terms
+    assert _mentions_slovakia(text) and slovak_terms.TERM_RE.search(text) and SLOVAK_RE.search(text)
 
 
 def test_base_query_has_tamazight_after_main_terms():
@@ -173,9 +173,9 @@ def test_other_queries_stay_short():
 
 
 def test_queries_page_shows_what_is_sent():
-    import app
-    terms = app.settings.search_terms["slovakia"]
-    assert app._compute_default_queries()["q2"] == search_flow_news.build_query(terms)
+    from web import settings_pages
+    terms = settings_pages.settings.search_terms["slovakia"]
+    assert settings_pages._compute_default_queries()["q2"] == search_flow_news.build_query(terms)
 
 
 def test_no_terms_configured_stays_empty():

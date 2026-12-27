@@ -8,6 +8,7 @@ from werkzeug.security import generate_password_hash
 
 import account_requests as ar
 import app as app_module
+from web import account, auth, core
 import mailer
 
 GOOD = {"full_name": "Ján Novák", "email": "jan@example.org", "organization": "Úrad", "reason": "Prehľad\r\nspráv",
@@ -55,10 +56,10 @@ def db(monkeypatch):
                        "user_id INT REFERENCES users(id) ON DELETE CASCADE, decided_at TEXT, decided_by TEXT)"))
         c.execute(text("INSERT INTO users (username, password_hash, role) VALUES ('sef', :h, 'admin')"),
                   {"h": generate_password_hash("sef-heslo")})
-    monkeypatch.setattr(app_module, "get_db_engine", lambda: Engine(engine))
-    monkeypatch.setattr(app_module, "_password_columns_ready", True)
+    monkeypatch.setattr(core, "get_db_engine", lambda: Engine(engine))
+    monkeypatch.setattr(auth, "_password_columns_ready", True)
     monkeypatch.setattr(ar, "_ready", True)
-    monkeypatch.setattr(app_module.subscriptions, "_ready", True)
+    monkeypatch.setattr(account.subscriptions, "_ready", True)
     monkeypatch.setitem(app_module.app.config, "SECRET_KEY", "test-secret")
     return lambda sql: [tuple(r) for r in engine.connect().execute(text(sql))]
 
@@ -67,7 +68,7 @@ def db(monkeypatch):
 def mails(monkeypatch):
     sent = []
     monkeypatch.setattr(mailer, "send", lambda to, subject, body: sent.append((to, subject, body)) or True)
-    monkeypatch.setattr(app_module.threading, "Thread",
+    monkeypatch.setattr(account.threading, "Thread",
                         lambda target, args, daemon: SimpleNamespace(start=lambda: target(*args)))
     return sent
 
@@ -180,7 +181,7 @@ def test_email_is_required_but_old_accounts_work_without_it(db):
 def test_create_admin_script_asks_for_email(db, monkeypatch, capsys):
     import create_admin
     monkeypatch.setattr(create_admin, "init_cli", lambda name: None)
-    monkeypatch.setattr(create_admin, "get_db_engine", app_module.get_db_engine)
+    monkeypatch.setattr(create_admin, "get_db_engine", core.get_db_engine)
     monkeypatch.setattr(create_admin.getpass, "getpass", lambda prompt: "nejake-heslo")
     monkeypatch.setattr("sys.argv", ["create_admin.py"])
 

@@ -1194,6 +1194,7 @@ docker pull eavfeavf/dz-news:latest
 - **Hromadné hodnotenie v Browse**: po označení článkov sa dole ukáže lišta relevantné / irelevantné / bez hodnotenia (`/bulk/label`), políčko v hlavičke zoznamu označí všetky. S filtrom „AI návrh“ sa tak dajú rýchlo prejsť staršie neoznačené články.
 - **Kontrola údajov v dennom e-maile** (`data_checks.py`): upozorní na články s podozrivým dátumom (stránka o vyše 30 dní staršia než vyhľadávanie) a na články, ktoré neposúdil človek ani AI. Chyby ako pri sarih.dz alebo casbahtribune.dz sa tak ukážu hneď.
 - **Automatické testy na GitHube** (`.github/workflows/tests.yml`): bežia po každom pushi do `main` a pri pull requeste.
+- **`app.py` rozdelený na menšie časti**: kód stránok je v balíku `web/` podľa oblastí, `app.py` ostal ako vstupný bod. Adresy ani správanie sa nezmenili.
 
 ### 2026-12-26
 - **Šport medzi nestiahnutými článkami**: článok bez textu (403, 404, timeout) neprešiel žiadnym filtrom a ostal v Browse. AI ho teraz posúdi podľa titulku, URL a snippetu (`classify_without_text()`, 30 na beh; ručne `classify_existing.py --no-text`). Články so Slovenskom v titulku alebo snippete sa nemenia.

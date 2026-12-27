@@ -1,4 +1,4 @@
-"""Obmedzenie pokusov o prihlásenie (login_guard.py a /login v app.py)."""
+"""Obmedzenie pokusov o prihlásenie (login_guard.py a /login vo web/account.py)."""
 from __future__ import annotations
 
 import json
@@ -7,6 +7,7 @@ import multiprocessing
 import pytest
 
 import app as app_module
+from web import core
 import login_guard
 from test_auth import FakeDB, db, login  # noqa: F401
 
@@ -79,7 +80,7 @@ def test_name_variants_share_the_count(db, clock, monkeypatch):
             params = {**params, "u": "user"}
         return real(self, stmt, params)
     monkeypatch.setattr(FakeDB, "execute", execute)
-    conn = app_module.get_db_engine().connect().__enter__()
+    conn = core.get_db_engine().connect().__enter__()
     conn.execute.side_effect = lambda stmt, params=None: execute(db, stmt, params)
     for name in ("USER", "Usér", "uſer", "user", " user "):
         fail(name, 1)

@@ -36,6 +36,7 @@
     "/search",
     "/tag/",
     "/tags/",
+    "/category/",
     "/page/",
     "/opac/",
     "/company-location/",

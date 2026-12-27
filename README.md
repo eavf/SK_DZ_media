@@ -1196,6 +1196,7 @@ docker pull eavfeavf/dz-news:latest
 - **Automatické testy na GitHube** (`.github/workflows/tests.yml`): bežia po každom pushi do `main` a pri pull requeste.
 - **`app.py` rozdelený na menšie časti**: kód stránok je v balíku `web/` podľa oblastí, `app.py` ostal ako vstupný bod. Adresy ani správanie sa nezmenili.
 - **Vyhľadávacie výrazy bez reštartu**: zmenu v administrácii si načítal len jeden z dvoch procesov webu, druhý filtroval a zvýrazňoval podľa starých. Náhľad predvolených dopytov ukazuje aktuálne výrazy.
+- **Výpisy rubrík nie sú články**: adresy s `/category/` sa vyraďujú už pri vyhľadávaní, po presmerovaní z `google.com/goto` dostanú `relevance=0` (`bad_path_markers` v `config/url_cleanup.json`). Podnet: #4887 z algeriemaintenant.dz.
 
 ### 2026-12-26
 - **Šport medzi nestiahnutými článkami**: článok bez textu (403, 404, timeout) neprešiel žiadnym filtrom a ostal v Browse. AI ho teraz posúdi podľa titulku, URL a snippetu (`classify_without_text()`, 30 na beh; ručne `classify_existing.py --no-text`). Články so Slovenskom v titulku alebo snippete sa nemenia.

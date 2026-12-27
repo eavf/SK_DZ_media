@@ -457,6 +457,20 @@ class TestFindBadPathMarker:
         assert find_bad_path_marker(None) is None
         assert find_bad_path_marker("https://www.aps.dz/politique/article-1") is None
 
+    def test_category_listing_in_shipped_config(self, monkeypatch):
+        """Výpis rubriky nie je článok (#4887 algeriemaintenant.dz, 12/2026); číta sa skutočný url_cleanup.json."""
+        import json
+        from pathlib import Path
+        import extract_articles_reworked as ear
+        cfg = json.loads((Path(__file__).parent.parent / "config" / "url_cleanup.json").read_text(encoding="utf-8"))
+        monkeypatch.setattr(ear.s, "bad_path_markers", set(cfg["bad_path_markers"]))
+        for url in ("https://algeriemaintenant.dz/category/%D8%A3%D8%AE%D8%A8%D8%A7%D8%B1/",
+                    "https://al24news.dz/en/category/diplomacy/"):
+            assert ear.find_bad_path_marker(url) == "/category/"
+        # skutočné články s podobnou adresou ostávajú
+        for url in ("https://ahwal.sa/archives/255880", "https://site.dz/2026/09/category-5-storm/"):
+            assert ear.find_bad_path_marker(url) is None
+
 
 class TestFitCanonical:
     def test_long_url_truncated_hash_from_full(self):

@@ -162,7 +162,7 @@ Static config files in `config/`:
 
 ### Test Setup
 
-`tests/conftest.py` injects a fake `Settings` object into `config._CACHED` **before** other modules are imported, preventing any real filesystem or DB access. Tests use `pytest-mock` for mocking HTTP calls and SerpAPI.
+`tests/conftest.py` injects a fake `Settings` object into `config._CACHED` **before** other modules are imported, preventing any real filesystem or DB access. GitHub Actions (`.github/workflows/tests.yml`) runs the suite on every push to `main` and on pull requests with Python 3.12 (as in the `Dockerfile`), without `.env`, database or keys, so tests must not depend on them. Tests use `pytest-mock` for mocking HTTP calls and SerpAPI.
 
 ### Database
 

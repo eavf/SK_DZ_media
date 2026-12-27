@@ -895,6 +895,35 @@ def bulk_delete():
     return redirect(url_for("browse", **browse_q_from_request()))
 
 
+_BULK_LABELS = {"1": "Označené ako relevantné", "0": "Označené ako irelevantné", "null": "Hodnotenie zrušené"}
+
+
+@app.post("/bulk/label")
+@power_required
+def bulk_label():
+    """Hodnotenie označených článkov naraz. Ručná poznámka ostáva, automatická („auto: …“) by po ručnom hodnotení
+    neplatila; pri zmazaných článkoch ostáva aj tá, hovorí prečo boli vyradené."""
+    rel = request.form.get("relevance")
+    if rel not in _BULK_LABELS:
+        abort(400)
+    ids = get_selected_article_ids()
+    if not ids:
+        flash("Nie je označený žiadny článok.", "warn")
+        return redirect(url_for("browse", **browse_q_from_request()))
+    with get_db_engine().begin() as conn:
+        n = conn.execute(text("""
+            UPDATE articles
+            SET relevance = :rel,
+                relevance_note = CASE WHEN deleted_at IS NULL AND relevance_note LIKE 'auto:%' THEN NULL
+                                      ELSE relevance_note END
+            WHERE id IN :ids
+        """).bindparams(bindparam("ids", expanding=True)),
+            {"rel": None if rel == "null" else int(rel), "ids": ids}).rowcount
+    logger.info("bulk_label: relevance=%s, %d articles %s", rel, n, ids)
+    flash(f"{_BULK_LABELS[rel]}: {n}", "ok")
+    return redirect(url_for("browse", **browse_q_from_request()))
+
+
 @app.post("/undelete/<int:article_id>")
 @power_required
 def undelete(article_id: int):

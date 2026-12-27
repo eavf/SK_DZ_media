@@ -31,7 +31,7 @@
 - Full-text extraction via **trafilatura** (HTML) and **pymupdf** (PDF)
 - Language detection at search time via **langdetect** (title + snippet), refined by trafilatura during extraction
 - Arabic → French translation via a **configurable backend** — choose between local [MarianMT](https://huggingface.co/Helsinki-NLP) service, **DeepL API**, **Azure Cognitive Translator**, or an **LLM via build.nvidia.com** via `TRANSLATOR_BACKEND`; `title` + `snippet` translated automatically (pipeline + backfill); `content_text` translated only during fresh extraction or manually via the article detail page
-- Relevance labeling and soft-delete workflow
+- Relevance labeling (single article or all selected ones in Browse) and soft-delete workflow
 - **AI sports filter** — sports news is detected by an LLM (NVIDIA API, build.nvidia.com) and automatically excluded
 - **AI relevance suggestion** — an LLM suggests whether an article concerns Slovakia / Slovak–Algerian relations; it never changes the user's label
 - Export to **Word** and **CSV**
@@ -420,7 +420,7 @@ docker pull eavfeavf/dz-news:latest
 - Extrakcia plného textu cez **trafilatura** (HTML) a **pymupdf** (PDF)
 - Detekcia jazyka pri vyhľadávaní cez **langdetect** (title + snippet), upresnená trafilaturou pri extrakcii
 - Preklad arabčiny do francúzštiny cez **konfigurovateľný backend** — výber medzi lokálnou službou [MarianMT](https://huggingface.co/Helsinki-NLP), **DeepL API**, **Azure Cognitive Translator** alebo **LLM cez build.nvidia.com** cez `TRANSLATOR_BACKEND`; `title` + `snippet` sa prekladajú automaticky (pipeline + backfill); `content_text` iba pri čerstvej extrakcii alebo manuálne cez stránku článku
-- Označovanie relevancie a soft-delete workflow
+- Označovanie relevancie (jednotlivo alebo naraz pre označené články v Browse) a soft-delete workflow
 - **AI filter športu** — športové spravodajstvo rozpozná LLM (NVIDIA API, build.nvidia.com) a automaticky ho vyradí
 - **AI návrh relevancie** — LLM navrhne, či sa článok týka Slovenska alebo slovensko-alžírskych vzťahov; označenie používateľa nikdy nemení
 - Export do **Word** a **CSV**
@@ -811,7 +811,7 @@ docker pull eavfeavf/dz-news:latest
 - Extraction du texte intégral via **trafilatura** (HTML) et **pymupdf** (PDF)
 - Détection de la langue dès la recherche via **langdetect** (titre + extrait), affinée par trafilatura à l'extraction
 - Traduction arabe → français via un **backend configurable** — choix entre service local [MarianMT](https://huggingface.co/Helsinki-NLP), **API DeepL**, **Azure Cognitive Translator** ou un **LLM via build.nvidia.com** via `TRANSLATOR_BACKEND` ; `title` + `snippet` traduits automatiquement (pipeline + remplissage) ; `content_text` uniquement lors d'une extraction fraîche ou manuellement via la page de détail
-- Étiquetage de pertinence et workflow de suppression douce
+- Étiquetage de pertinence (un article ou tous les articles cochés dans Browse) et workflow de suppression douce
 - **Filtre IA du sport** — l'actualité sportive est détectée par un LLM (API NVIDIA, build.nvidia.com) et exclue automatiquement
 - **Suggestion de pertinence par IA** — un LLM suggère si un article concerne la Slovaquie ou les relations slovaco-algériennes ; il ne modifie jamais l'étiquette de l'utilisateur
 - Export en **Word** et **CSV**
@@ -1185,6 +1185,7 @@ docker pull eavfeavf/dz-news:latest
 
 ### 2026-12-27
 - **Ochrana prihlásenia**: po 5 zlých heslách za sebou je meno na 15 minút zablokované (`login_guard.py`). Prehliadač, z ktorého sa už niekto do účtu prihlásil, má vlastné počítadlo, takže ho cudzie pokusy nezablokujú. Nové heslo od admina účet hneď odblokuje.
+- **Hromadné hodnotenie v Browse**: po označení článkov sa dole ukáže lišta relevantné / irelevantné / bez hodnotenia (`/bulk/label`), políčko v hlavičke zoznamu označí všetky. S filtrom „AI návrh“ sa tak dajú rýchlo prejsť staršie neoznačené články.
 
 ### 2026-12-26
 - **Šport medzi nestiahnutými článkami**: článok bez textu (403, 404, timeout) neprešiel žiadnym filtrom a ostal v Browse. AI ho teraz posúdi podľa titulku, URL a snippetu (`classify_without_text()`, 30 na beh; ručne `classify_existing.py --no-text`). Články so Slovenskom v titulku alebo snippete sa nemenia.

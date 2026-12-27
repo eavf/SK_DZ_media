@@ -8,7 +8,7 @@ import app as app_module
 RANK = {"user": 1, "power": 2, "admin": 3}
 POWER = {"search_page", "search_run", "search_mfa_run", "process_page", "process_ingest_latest", "process_extract_bulk",
          "job_status", "errors_page", "export_csv", "export_word", "label", "article_label", "delete", "undelete",
-         "bulk_delete", "bulk_restore", "bulk_exclude_domains", "article_set_content", "article_set_countries",
+         "bulk_delete", "bulk_label", "bulk_restore", "bulk_exclude_domains", "article_set_content", "article_set_countries",
          "article_exclude_domain", "article_unexclude_domain", "tasks_status"}
 
 

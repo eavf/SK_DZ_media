@@ -12,6 +12,14 @@
     font-size: 13px;
     line-height: 1.45;
   }
+  .select-bar{
+    position:sticky; bottom:12px; z-index:5;
+    display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+    margin-top:12px; padding:10px 14px;
+    background:var(--card); border:1px solid rgba(100,180,255,.35); border-radius:14px;
+    box-shadow:0 10px 30px rgba(0,0,0,.45);
+  }
+  .select-bar[hidden]{ display:none; }
   .toolbar-grid{
     display:grid;
     grid-template-columns: 1fr;
@@ -206,6 +214,7 @@
           <button type="submit">Bulk exclude domain</button>
         </form>
         <div class="small" style="margin-top:10px">
+          Hodnotenie (relevantné / irelevantné) je v lište, ktorá sa ukáže po označení článkov v zozname.<br>
           Tip: exclude domain nastaví <code>sources.is_avoided=1</code> pre domény vybraných článkov.
         </div>
 
@@ -239,7 +248,7 @@
   <table class="table">
     <thead>
       <tr>
-        <th style="width:46px"></th>
+        <th style="width:46px">{% if can('power') and rows %}<input class="checkbox" type="checkbox" id="selectAll" title="Označiť všetky na stránke" aria-label="Označiť všetky na stránke">{% endif %}</th>
         <th>Titulok / kontext</th>
         <th style="width:220px">Meta</th>
       </tr>
@@ -357,6 +366,16 @@
     {% endfor %}
     </tbody>
   </table>
+
+  {% if can('power') %}
+  <div class="select-bar" id="selectBar" hidden>
+    <strong>Označené: <span id="selectCount">0</span></strong>
+    <button type="submit" class="pill ok" formaction="/bulk/label" name="relevance" value="1" data-what="ako relevantné">✓ relevantné</button>
+    <button type="submit" class="pill warn" formaction="/bulk/label" name="relevance" value="0" data-what="ako irelevantné">✗ irelevantné</button>
+    <button type="submit" class="pill" formaction="/bulk/label" name="relevance" value="null" data-what="ako neohodnotené (hodnotenie sa zruší)">bez hodnotenia</button>
+    <button type="button" class="pill" id="selectNone">Zrušiť výber</button>
+  </div>
+  {% endif %}
 </form>
 {% endblock %}
 
@@ -409,6 +428,33 @@
         f.submit();
       });
     });
+  })();
+
+  // výber článkov: počet, „označiť všetky“ a lišta s hodnotením
+  (function(){
+    const bar = document.getElementById("selectBar");
+    const all = document.getElementById("selectAll");
+    if(!bar || !all) return;
+    const boxes = Array.from(document.querySelectorAll("#bulkForm input[name='ids']"));
+    const count = () => boxes.filter(b => b.checked).length;
+
+    function update(){
+      const n = count();
+      document.getElementById("selectCount").textContent = n;
+      bar.hidden = n === 0;
+      all.checked = n > 0 && n === boxes.length;
+      all.indeterminate = n > 0 && n < boxes.length;
+    }
+    function setAll(on){ boxes.forEach(b => { b.checked = on; }); update(); }
+
+    boxes.forEach(b => b.addEventListener("change", update));
+    all.addEventListener("change", () => setAll(all.checked));
+    document.getElementById("selectNone").addEventListener("click", () => setAll(false));
+    bar.querySelectorAll("button[name='relevance']").forEach(btn => btn.addEventListener("click", function(e){
+      if(!confirm("Označiť " + btn.dataset.what + "? Počet článkov: " + count())) e.preventDefault();
+    }));
+    window.addEventListener("pageshow", update);   // prehliadač môže po návrate obnoviť zaškrtnutie
+    update();
   })();
 
   (function(){
